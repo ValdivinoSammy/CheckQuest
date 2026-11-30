@@ -1,0 +1,40 @@
+:root {
+  font: 400 15px/1.5 "Segoe UI", system-ui, sans-serif;
+  color: var(--page-text);
+  background: var(--page-bg);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  --muted: #5e5068;
+  --page-text: #28243a;
+  --page-bg: #f1ebe5;
+  --focus: #7754a5;
+  --line: #ded2d6;
+  --accent: #60447a;
+  --danger: #9b364b;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page-text: #f4edf7;
+  --page-bg: #1e1a21;
+  --focus: #d3b7ef;
+  --muted: #c9b9d2;
+  --line: #514357;
+  --accent: #cbb0e6;
+  --danger: #ed9db0;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 280px; background: var(--page-bg); color: var(--page-text); }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .55; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+h1, h2, h3, p { margin: 0; }
+::selection { color: #35224c; background: #e6d8f4; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+}

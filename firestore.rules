@@ -1,0 +1,20 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /workspaces/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['folders', 'notes'])
+        && request.resource.data.folders is list
+        && request.resource.data.notes is list;
+    }
+    match /profilePhotos/{uid} {
+      allow get, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['image'])
+        && request.resource.data.image is string
+        && request.resource.data.image.size() <= 160000
+        && request.resource.data.image.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+');
+    }
+  }
+}
