@@ -33,6 +33,10 @@ O cadastro e o login usam e-mail e senha no Firebase Authentication. O nome de u
 
 Depois de entrar, clique no nome ou avatar na barra para editar o nome de usuário e a foto.
 
+## Publicação
+
+O GitHub Pages publica a interface pela ação em `.github/workflows/pages.yml`. O workflow usa a base informada pelo Pages e lê da configuração do repositório as quatro variáveis `VITE_FIREBASE_*` descritas em `.env.example`. A autenticação e o armazenamento continuam no Firebase.
+
 ## Verificação
 
 ```powershell
