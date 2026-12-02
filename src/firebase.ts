@@ -2,7 +2,7 @@
 import { createUserWithEmailAndPassword, getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, updateProfile } from 'firebase/auth'
 import { deleteDoc, doc, getDoc, getFirestore, runTransaction, setDoc } from 'firebase/firestore/lite'
 import type { AuthInput } from './AuthScreen'
-import { clearCompletedPins, emptyWorkspace, parseWorkspace, workspaceStorage } from './workspace'
+import { emptyWorkspace, parseWorkspace, workspaceStorage } from './workspace'
 import type { Workspace } from './workspace'
 
 const app = initializeApp({
@@ -89,7 +89,7 @@ function changeWorkspace(uid: string, apply: (latest: Workspace) => Workspace) {
     const current = document.exists() ? parseWorkspace(document.data()) : emptyWorkspace
     const updated = apply(current)
     if (updated !== current) {
-      const clean = clearCompletedPins(updated)
+      const clean = parseWorkspace(updated)
       transaction.set(reference, clean)
       return clean
     }

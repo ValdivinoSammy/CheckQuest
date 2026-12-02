@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { CSSProperties, FormEvent } from 'react'
+import type { CSSProperties, FormEvent, ReactNode } from 'react'
 import { Icon } from './Icon'
 import { QuickListEntry, TaskDescription } from './NoteContents'
 import { AuthScreen } from './AuthScreen'
@@ -8,12 +8,13 @@ import { useAccount } from './useAccount'
 import type { Account } from './useAccount'
 import { Wall } from './Wall'
 import { useNoteOrder } from './useNoteOrder'
-import { newFolder, normalize, workspaceStorage } from './workspace'
+import { folderBranch, indexFolders, newFolder, normalize, workspaceStorage } from './workspace'
 import type { Folder, Note, Workspace } from './workspace'
 import './App.css'
 
 type DialogState =
-  | { type: 'folder' }
+  | { type: 'folder'; parentId?: string }
+  | { type: 'rename-folder'; folder: Folder }
   | { type: 'note'; note?: Note; folderId?: string }
   | { type: 'delete-folder'; folder: Folder }
   | { type: 'delete-note'; note: Note }
@@ -43,10 +44,9 @@ function readWorkspace() {
   }
 }
 
-function Editor({ state, folders, notes, currentFolder, busy, error, onClose, onSave }: {
+function Editor({ state, folders, currentFolder, busy, error, onClose, onSave }: {
   state: DialogState
   folders: Folder[]
-  notes: Note[]
   currentFolder?: Folder
   busy: boolean
   error: string
@@ -54,14 +54,18 @@ function Editor({ state, folders, notes, currentFolder, busy, error, onClose, on
   onSave: (form: FormData) => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const renameInput = useRef<HTMLInputElement>(null)
   const editing = state.type === 'note' ? state.note : undefined
+  const renaming = state.type === 'rename-folder' ? state.folder : undefined
   const targetFolder = state.type === 'delete-note'
     ? folders.find((folder) => folder.id === state.note.folderId)
     : currentFolder
   const list = targetFolder?.kind === 'list'
   const deleting = state.type === 'delete-folder' || state.type === 'delete-note'
+  const hasSubnotes = state.type === 'delete-folder' && folders.some((folder) => folder.parentId === state.folder.id)
   const title = {
-    folder: 'Nova nota',
+    folder: state.type === 'folder' && state.parentId ? 'Nova subnota' : 'Nova nota',
+    'rename-folder': 'Renomear nota',
     note: list ? 'Editar item' : editing ? 'Editar tarefa' : 'Nova tarefa',
     'delete-folder': 'Excluir nota',
     'delete-note': list ? 'Excluir item' : 'Excluir tarefa',
@@ -70,6 +74,8 @@ function Editor({ state, folders, notes, currentFolder, busy, error, onClose, on
   useEffect(() => {
     const dialog = ref.current
     dialog?.showModal()
+    renameInput.current?.focus()
+    renameInput.current?.select()
     return () => dialog?.close()
   }, [])
 
@@ -99,16 +105,16 @@ function Editor({ state, folders, notes, currentFolder, busy, error, onClose, on
         {deleting ? (
           <p className="delete-copy">
             {state.type === 'delete-folder'
-              ? <>Excluir <strong>{state.folder.title}</strong> e seu conteúdo ({countLabel(notes.filter((note) => note.folderId === state.folder.id).length, state.folder.kind === 'list')})?</>
+              ? <>Excluir <strong>{state.folder.title}</strong>{hasSubnotes ? ', suas tarefas e todas as subnotas?' : ' e seu conteúdo?'}</>
               : <>Excluir <strong>{state.note.title}</strong>?</>}
           </p>
         ) : (
           <>
             <label>Título
-              <input name="title" required maxLength={state.type === 'folder' ? 60 : 120} autoFocus
-                defaultValue={editing?.title} onInput={(event) => event.currentTarget.setCustomValidity('')} />
+              <input ref={renaming ? renameInput : undefined} name="title" required maxLength={state.type === 'folder' || renaming ? 60 : 120} autoFocus
+                defaultValue={renaming?.title ?? editing?.title} onInput={(event) => event.currentTarget.setCustomValidity('')} />
             </label>
-            {state.type === 'folder' && (
+            {state.type === 'folder' && !state.parentId && (
               <fieldset className="note-type">
                 <legend>Tipo de nota</legend>
                 <label><input type="radio" name="kind" value="tasks" defaultChecked /> <Icon name="book" />Tarefas</label>
@@ -133,7 +139,7 @@ function Editor({ state, folders, notes, currentFolder, busy, error, onClose, on
         <div className="dialog-actions">
           <button type="button" className="button secondary" disabled={busy} onClick={onClose} autoFocus={deleting}>Cancelar</button>
           <button className={`button ${deleting ? 'danger' : 'primary'}`} type="submit" disabled={busy}>
-            {busy ? 'Salvando…' : deleting ? 'Excluir' : state.type === 'folder' ? 'Criar nota' : list ? 'Salvar item' : 'Salvar tarefa'}
+            {busy ? 'Salvando…' : deleting ? 'Excluir' : renaming ? 'Salvar nome' : state.type === 'folder' ? 'Criar nota' : list ? 'Salvar item' : 'Salvar tarefa'}
           </button>
         </div>
       </form>
@@ -222,6 +228,7 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
   const [dialog, setDialog] = useState<DialogState | null>(null)
   const [status, setStatus] = useState('')
   const [saving, setSaving] = useState(false)
+  const [collapsed, setCollapsed] = useState(new Set<string>())
   const [profileEditorOpen, setProfileEditorOpen] = useState(false)
   const writePending = useRef(false)
   const { folders, notes } = workspace
@@ -237,14 +244,36 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
   const open = matching.filter((note) => !note.done || isListItem(note))
   const pendingCount = open.filter((note) => !note.done).length
   const filtered = filter === 'done' ? completed : open
-  const grouped = folders.map((notebook) => ({
-    notebook,
-    entries: filtered.filter((note) => note.folderId === notebook.id),
-  })).filter(({ notebook, entries }) =>
-    entries.length > 0 || (filter === 'all' && (!search || normalize(notebook.title).includes(search))),
-  )
-  const canReorder = filter === 'all' && !search && folders.length > 1
-  const noteOrder = useNoteOrder(canReorder ? folders.map((folder) => folder.id) : [], moveFolder)
+  const children = indexFolders(folders)
+  const branches = new Map(folders.map((folder) => [folder.id, {
+    entries: [] as Note[],
+    total: 0,
+    done: 0,
+    visible: filter === 'all' && (!search || normalize(folder.title).includes(search)),
+  }]))
+  for (const note of filtered) {
+    const branch = branches.get(note.folderId)!
+    branch.entries.push(note)
+    branch.visible = true
+  }
+  for (const note of notes) {
+    if (isListItem(note)) continue
+    const branch = branches.get(note.folderId)!
+    branch.total++
+    if (note.done) branch.done++
+  }
+  for (const folder of folderBranch(children).reverse()) {
+    if (!folder.parentId) continue
+    const branch = branches.get(folder.id)!
+    const parent = branches.get(folder.parentId)!
+    parent.total += branch.total
+    parent.done += branch.done
+    parent.visible ||= branch.visible
+  }
+  const roots = (children.get(undefined) ?? []).filter((folder) => branches.get(folder.id)!.visible)
+  const canReorder = filter === 'all' && !search && roots.length > 1
+  const noteOrder = useNoteOrder(canReorder ? roots.map((folder) => folder.id) : [], moveFolder)
+  const canAdd = filter === 'all'
 
   function moveFolder(from: string, to: string) {
     const index = folders.findIndex((folder) => folder.id === from)
@@ -253,7 +282,8 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
     const ordered = [...folders]
     const [moved] = ordered.splice(index, 1)
     ordered.splice(destination, 0, moved)
-    void commit({ ...workspace, folders: ordered }, `Nota ${moved.title} movida para a posição ${destination + 1}.`)
+    const position = ordered.filter((folder) => !folder.parentId).findIndex((folder) => folder.id === from) + 1
+    void commit({ ...workspace, folders: ordered }, `Nota ${moved.title} movida para a posição ${position}.`)
   }
 
   async function commit(next: Workspace, message: string) {
@@ -303,8 +333,8 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
 
     switch (dialog.type) {
       case 'folder': {
-        const kind = form.get('kind') === 'list' ? 'list' : 'tasks'
-        const created = newFolder(title, folders, kind)
+        const kind = !dialog.parentId && form.get('kind') === 'list' ? 'list' : 'tasks'
+        const created = newFolder(title, folders, kind, dialog.parentId)
         if (!await commit({ ...workspace, folders: [...folders, created] }, 'Nota criada.')) return
         setQuery('')
         setFilter('all')
@@ -327,13 +357,20 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
         }
         break
       }
+      case 'rename-folder': {
+        const { id } = dialog.folder
+        const updated = folders.map((folder) => folder.id === id ? { ...folder, title } : folder)
+        if (!await commit({ ...workspace, folders: updated }, 'Nota renomeada.')) return
+        break
+      }
       case 'delete-note':
         if (!await commit({ ...workspace, notes: notes.filter((item) => item.id !== dialog.note.id) },
           isListItem(dialog.note) ? 'Item excluído.' : 'Tarefa excluída.')) return
         break
       case 'delete-folder': {
         const id = dialog.folder.id
-        if (!await commit({ folders: folders.filter((item) => item.id !== id), notes: notes.filter((item) => item.folderId !== id) }, 'Nota excluída.')) return
+        const removed = new Set([id, ...folderBranch(children, id).map((folder) => folder.id)])
+        if (!await commit({ folders: folders.filter((item) => !removed.has(item.id)), notes: notes.filter((item) => !removed.has(item.folderId)) }, 'Nota excluída.')) return
         break
       }
     }
@@ -350,6 +387,80 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
       onPin={() => updateNote(note.id, { pinned: !note.pinned }, note.pinned ? 'Tarefa retirada do mural.' : 'Tarefa fixada no mural.')}
       onEdit={() => setDialog({ type: 'note', note })}
       onDelete={() => setDialog({ type: 'delete-note', note })} />
+  }
+
+  function renderEntries(folder: Folder, subnotes?: ReactNode) {
+    return (
+      <>
+        {branches.get(folder.id)!.entries.map(renderNote)}
+        {subnotes}
+        {canAdd && (folder.kind === 'list' ? (
+          <QuickListEntry title={folder.title} onAdd={(item) => addEntry(folder.id, item, '', 'Item adicionado.')} />
+        ) : (
+          <div className="note-add-actions">
+            <button type="button" className="add-note" aria-label={`Nova tarefa em ${folder.title}`}
+              onClick={() => setDialog({ type: 'note', folderId: folder.id })}>
+              <Icon name="plus" />Nova tarefa
+            </button>
+            <button type="button" className="add-note" aria-label={`Nova nota em ${folder.title}`}
+              onClick={() => setDialog({ type: 'folder', parentId: folder.id })}>
+              <Icon name="plus" />Nova nota
+            </button>
+          </div>
+        ))}
+      </>
+    )
+  }
+
+  function renderSubnotes(root: Folder) {
+    const visible: { folder: Folder; depth: number }[] = []
+    const pending = (children.get(root.id) ?? []).map((folder) => ({ folder, depth: 1 })).reverse()
+    while (pending.length) {
+      const { folder, depth } = pending.pop()!
+      if (!branches.get(folder.id)!.visible) continue
+      visible.push({ folder, depth })
+      if (!collapsed.has(folder.id)) {
+        for (const child of children.get(folder.id) ?? []) pending.push({ folder: child, depth: depth + 1 })
+      }
+    }
+
+    const cards = new Map<string, ReactNode>()
+    function cardList(parent: Folder) {
+      const items = (children.get(parent.id) ?? []).map((folder) => cards.get(folder.id)).filter(Boolean)
+      return items.length > 0 && <div className="subnote-tree">{items}</div>
+    }
+
+    for (const { folder, depth } of visible.reverse()) {
+      const branch = branches.get(folder.id)!
+      const expanded = !collapsed.has(folder.id)
+      const percent = branch.total ? Math.round(100 * branch.done / branch.total) : 0
+      cards.set(folder.id,
+        <section key={folder.id} className="subnote" aria-labelledby={`notebook-${folder.id}`}
+          style={{ ...tint(folder), '--indent': depth > 1 && depth <= 5 ? 1 : 0 } as CSSProperties}>
+          <header className="subnote-header">
+            <h3>
+              <button type="button" className="subnote-toggle" aria-expanded={expanded}
+                onClick={() => setCollapsed((previous) => {
+                  const next = new Set(previous)
+                  if (next.has(folder.id)) next.delete(folder.id)
+                  else next.add(folder.id)
+                  return next
+                })}>
+                <Icon name="chevron" /><span id={`notebook-${folder.id}`}>{folder.title}</span>
+              </button>
+            </h3>
+            {expanded && <>
+              <span className="subnote-progress" title={`${branch.done} de ${branch.total} tarefas concluídas`}>{percent}%</span>
+              {canAdd && <button type="button" className="icon-button trash-button"
+                aria-label={`Excluir nota ${folder.title}`}
+                onClick={() => setDialog({ type: 'delete-folder', folder })}><Icon name="trash" /></button>}
+            </>}
+          </header>
+          {expanded && <div className="subnote-entries">{renderEntries(folder, cardList(folder))}</div>}
+        </section>,
+      )
+    }
+    return cardList(root)
   }
 
   return (
@@ -372,7 +483,10 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
             <div className="search-box">
               <Icon name="search" />
               <input type="search" aria-label="Buscar notas, tarefas e itens" placeholder="Buscar nas notas"
-                value={query} onChange={(event) => setQuery(event.target.value)} />
+                value={query} onChange={(event) => {
+                  setQuery(event.target.value)
+                  setCollapsed(new Set())
+                }} />
               {query && <button type="button" className="icon-button" aria-label="Limpar busca" onClick={() => setQuery('')}>
                 <Icon name="close" />
               </button>}
@@ -431,10 +545,10 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
                 ))}
               </div>
             )}
-            {grouped.length ? (
+            {roots.length ? (
               <div className="notebooks" ref={noteOrder.grid}>
                 {canReorder && <p id="note-order-instructions" className="sr-only">Arraste ou use as setas para mudar a posição na grade.</p>}
-                {grouped.map(({ notebook, entries }) => (
+                {roots.map((notebook) => (
                   <section key={notebook.id} className="notebook" style={tint(notebook)} aria-labelledby={`notebook-${notebook.id}`}
                     data-sort-note={notebook.id} data-reordering={noteOrder.dragging === notebook.id}
                     data-drop-target={noteOrder.dragging !== notebook.id && noteOrder.target === notebook.id}>
@@ -442,30 +556,28 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
                       <span className="notebook-icon"><Icon name={notebook.kind === 'list' ? 'list' : 'book'} /></span>
                       <div>
                         <h2 id={`notebook-${notebook.id}`}>{notebook.title}</h2>
-                        <p>{countLabel(entries.length, notebook.kind === 'list')}</p>
+                        <p>{countLabel(branches.get(notebook.id)!.entries.length, notebook.kind === 'list')}</p>
                       </div>
-                      {canReorder && <button type="button" className="icon-button notebook-grip"
-                        aria-label={`Reordenar nota ${notebook.title}`} title="Reordenar nota"
-                        aria-describedby="note-order-instructions"
-                        onPointerDown={(event) => noteOrder.start(event, notebook.id)}
-                        onKeyDown={(event) => noteOrder.keyDown(event, notebook.id)}>
-                        <Icon name="grip" />
-                      </button>}
-                      {filter === 'all' && <button type="button" className="icon-button trash-button" aria-label={`Excluir nota ${notebook.title}`}
-                        title="Excluir nota" onClick={() => setDialog({ type: 'delete-folder', folder: notebook })}>
-                        <Icon name="trash" />
-                      </button>}
+                      <div className="notebook-actions">
+                        {canReorder && <button type="button" className="icon-button notebook-grip"
+                          aria-label={`Reordenar nota ${notebook.title}`} title="Reordenar nota"
+                          aria-describedby="note-order-instructions"
+                          onPointerDown={(event) => noteOrder.start(event, notebook.id)}
+                          onKeyDown={(event) => noteOrder.keyDown(event, notebook.id)}>
+                          <Icon name="grip" />
+                        </button>}
+                        <button type="button" className="icon-button" aria-label={`Renomear nota ${notebook.title}`}
+                          title="Renomear nota" onClick={() => setDialog({ type: 'rename-folder', folder: notebook })}>
+                          <Icon name="edit" />
+                        </button>
+                        {filter === 'all' && <button type="button" className="icon-button trash-button" aria-label={`Excluir nota ${notebook.title}`}
+                          title="Excluir nota" onClick={() => setDialog({ type: 'delete-folder', folder: notebook })}>
+                          <Icon name="trash" />
+                        </button>}
+                      </div>
                     </header>
                     <div className="notebook-pages">
-                      {entries.map(renderNote)}
-                      {filter === 'all' && (notebook.kind === 'list' ? (
-                        <QuickListEntry title={notebook.title} onAdd={(item) => addEntry(notebook.id, item, '', 'Item adicionado.')} />
-                      ) : (
-                        <button type="button" className="add-note" aria-label={`Nova tarefa em ${notebook.title}`}
-                          onClick={() => setDialog({ type: 'note', folderId: notebook.id })}>
-                          <Icon name="plus" />Nova tarefa
-                        </button>
-                      ))}
+                      {renderEntries(notebook, renderSubnotes(notebook))}
                     </div>
                   </section>
                 ))}
@@ -484,7 +596,7 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
       <p className="sr-only" role="status">{status}</p>
       {account && profileEditorOpen && <ProfileEditor name={account.name} photo={account.photo}
         onSave={onSaveProfile} onClose={() => setProfileEditorOpen(false)} />}
-      {dialog && <Editor state={dialog} folders={folders} notes={notes}
+      {dialog && <Editor state={dialog} folders={folders}
         currentFolder={dialog.type === 'note' ? folders.find((item) => item.id === (dialog.note?.folderId ?? dialog.folderId)) : undefined}
         busy={saving} error={account ? storageError : ''}
         onClose={() => setDialog(null)} onSave={saveDialog} />}

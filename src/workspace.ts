@@ -3,6 +3,7 @@
   title: string
   hue: number
   kind?: 'tasks' | 'list'
+  parentId?: string
 }
 
 export interface Note {
@@ -28,6 +29,24 @@ export interface Workspace {
   notes: Note[]
 }
 
+export function indexFolders(folders: Folder[]) {
+  const children = new Map<string | undefined, Folder[]>()
+  for (const folder of folders) {
+    const siblings = children.get(folder.parentId)
+    if (siblings) siblings.push(folder)
+    else children.set(folder.parentId, [folder])
+  }
+  return children
+}
+
+export function folderBranch(index: ReturnType<typeof indexFolders>, id?: string) {
+  const branch = [...(index.get(id) ?? [])]
+  for (let i = 0; i < branch.length; i++) {
+    for (const child of index.get(branch[i].id) ?? []) branch.push(child)
+  }
+  return branch
+}
+
 export function clearCompletedPins(workspace: Workspace): Workspace {
   return { ...workspace, notes: workspace.notes.map((note) => note.done && note.pinned ? { ...note, pinned: false } : note) }
 }
@@ -39,11 +58,16 @@ export function parseWorkspace(value: unknown): Workspace {
   if (
     !Array.isArray(data?.folders) || !Array.isArray(data.notes) ||
     !data.folders.every((folder) => typeof folder?.id === 'string' && typeof folder.title === 'string' && Number.isFinite(folder.hue) &&
-      (folder.kind === undefined || folder.kind === 'tasks' || folder.kind === 'list')) ||
+      (folder.kind === undefined || folder.kind === 'tasks' || folder.kind === 'list') &&
+      (folder.parentId === undefined || typeof folder.parentId === 'string')) ||
     !data.notes.every((note) => typeof note?.id === 'string' && typeof note.title === 'string' &&
       typeof note.body === 'string' && typeof note.pinned === 'boolean' && typeof note.done === 'boolean' &&
       data.folders.some((folder) => folder.id === note.folderId))
   ) throw new Error('Dados inválidos')
+  const ids = new Set(data.folders.map((folder) => folder.id))
+  if (ids.size !== data.folders.length || folderBranch(indexFolders(data.folders)).length !== ids.size) {
+    throw new Error('Hierarquia de notas inválida')
+  }
   return clearCompletedPins(data)
 }
 
@@ -62,14 +86,15 @@ export const workspaceStorage = {
   },
 }
 
-export function newFolder(title: string, folders: Folder[], kind: NonNullable<Folder['kind']>): Folder {
+export function newFolder(title: string, folders: Folder[], kind: NonNullable<Folder['kind']>, parentId?: string): Folder {
   const colors = [262, 154, 40, 338, 208, 19, 187, 300]
   let hue = colors.find((color) => folders.every((folder) => folder.hue !== color))
   if (hue === undefined) {
     hue = (folders.length * 137.508) % 360
     while (folders.some((folder) => folder.hue === hue)) hue = (hue + 137.508) % 360
   }
-  return { id: crypto.randomUUID(), title, hue, kind }
+  const folder = { id: crypto.randomUUID(), title, hue, kind }
+  return parentId === undefined ? folder : { ...folder, parentId }
 }
 
 export function normalize(text: string) {
