@@ -70,7 +70,16 @@ function reconcileItems<T extends { id: string }>(remote: T[], before: T[], afte
       items.set(item.id, { ...latest, ...changes })
     }
   }
-  return [...items.values()]
+  const result = [...items.values()]
+  if (before.length !== after.length || !after.every((item) => originals.has(item.id)) ||
+      after.every((item, index) => item.id === before[index].id)) return result
+
+  const ordered = after.flatMap((item) => {
+    const entry = items.get(item.id)
+    return entry ? [entry] : []
+  })
+  let index = 0
+  return result.map((item) => originals.has(item.id) ? ordered[index++] : item)
 }
 
 function changeWorkspace(uid: string, apply: (latest: Workspace) => Workspace) {

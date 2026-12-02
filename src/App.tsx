@@ -7,6 +7,7 @@ import { Avatar, ProfileEditor } from './ProfilePhoto'
 import { useAccount } from './useAccount'
 import type { Account } from './useAccount'
 import { Wall } from './Wall'
+import { useNoteOrder } from './useNoteOrder'
 import { newFolder, normalize, workspaceStorage } from './workspace'
 import type { Folder, Note, Workspace } from './workspace'
 import './App.css'
@@ -242,6 +243,18 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
   })).filter(({ notebook, entries }) =>
     entries.length > 0 || (filter === 'all' && (!search || normalize(notebook.title).includes(search))),
   )
+  const canReorder = filter === 'all' && !search && folders.length > 1
+  const noteOrder = useNoteOrder(canReorder ? folders.map((folder) => folder.id) : [], moveFolder)
+
+  function moveFolder(from: string, to: string) {
+    const index = folders.findIndex((folder) => folder.id === from)
+    const destination = folders.findIndex((folder) => folder.id === to)
+    if (index < 0 || destination < 0 || index === destination) return
+    const ordered = [...folders]
+    const [moved] = ordered.splice(index, 1)
+    ordered.splice(destination, 0, moved)
+    void commit({ ...workspace, folders: ordered }, `Nota ${moved.title} movida para a posição ${destination + 1}.`)
+  }
 
   async function commit(next: Workspace, message: string) {
     if (writePending.current) return false
@@ -419,15 +432,25 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
               </div>
             )}
             {grouped.length ? (
-              <div className="notebooks">
+              <div className="notebooks" ref={noteOrder.grid}>
+                {canReorder && <p id="note-order-instructions" className="sr-only">Arraste ou use as setas para mudar a posição na grade.</p>}
                 {grouped.map(({ notebook, entries }) => (
-                  <section key={notebook.id} className="notebook" style={tint(notebook)} aria-labelledby={`notebook-${notebook.id}`}>
+                  <section key={notebook.id} className="notebook" style={tint(notebook)} aria-labelledby={`notebook-${notebook.id}`}
+                    data-sort-note={notebook.id} data-reordering={noteOrder.dragging === notebook.id}
+                    data-drop-target={noteOrder.dragging !== notebook.id && noteOrder.target === notebook.id}>
                     <header className="notebook-heading">
                       <span className="notebook-icon"><Icon name={notebook.kind === 'list' ? 'list' : 'book'} /></span>
                       <div>
                         <h2 id={`notebook-${notebook.id}`}>{notebook.title}</h2>
                         <p>{countLabel(entries.length, notebook.kind === 'list')}</p>
                       </div>
+                      {canReorder && <button type="button" className="icon-button notebook-grip"
+                        aria-label={`Reordenar nota ${notebook.title}`} title="Reordenar nota"
+                        aria-describedby="note-order-instructions"
+                        onPointerDown={(event) => noteOrder.start(event, notebook.id)}
+                        onKeyDown={(event) => noteOrder.keyDown(event, notebook.id)}>
+                        <Icon name="grip" />
+                      </button>}
                       {filter === 'all' && <button type="button" className="icon-button trash-button" aria-label={`Excluir nota ${notebook.title}`}
                         title="Excluir nota" onClick={() => setDialog({ type: 'delete-folder', folder: notebook })}>
                         <Icon name="trash" />

@@ -118,6 +118,12 @@
 .notebook-heading h2 { font: 600 clamp(1.24rem, 2vw, 1.57rem)/1.15 Georgia, serif; overflow-wrap: anywhere; }
 .notebook-heading p { margin-top: 2px; font-size: .74rem; }
 .notebook-heading .icon-button { color: inherit; }
+.notebook-heading:has(.notebook-grip) { grid-template-columns: auto minmax(0, 1fr) auto auto; column-gap: 5px; }
+.notebook-grip { cursor: grab; touch-action: none; user-select: none; }
+.notebook-grip svg { stroke-width: 2.9; }
+.notebook[data-reordering="true"] { opacity: .65; }
+.notebook[data-reordering="true"] .notebook-grip { cursor: grabbing; }
+.notebook[data-drop-target="true"] { outline: 2px solid var(--focus); outline-offset: 3px; }
 .notebook-pages {
   position: relative; padding: 6px 13px 11px 16px; border-radius: 0 0 9px 8px;
   background: var(--paper);

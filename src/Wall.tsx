@@ -54,7 +54,7 @@ function arrangeNotes(notes: Note[], noteWidth: number, viewportWidth: number, m
     const position = savedPosition(note[key])
     return {
       ...dimensions,
-      position: compact && position ? { ...position, x: fitX(position.x, dimensions.width, viewportWidth) } : position,
+      position,
     }
   })
   const occupied: NoteBounds[] = entries.flatMap(({ position, width, height }) =>
@@ -152,8 +152,7 @@ export function Wall({ notes, renderNote, notebookTitle, onMove, onResize }: {
 
   function resizeFrame(frame: NoteBounds, percent: number): NoteBounds {
     const dimensions = sizeOf(noteWidth, Math.min(percent, maxSize))
-    return { ...frame, ...dimensions,
-      x: keepInWidth ? fitX(frame.x, dimensions.width, viewport.width) : frame.x }
+    return { ...frame, ...dimensions }
   }
 
   function adjustZoom(value: number) {
@@ -167,7 +166,7 @@ export function Wall({ notes, renderNote, notebookTitle, onMove, onResize }: {
 
   function bounded(point: Point, dimensions: Dimensions) {
     const maxY = Math.max(0, Math.floor(height - dimensions.height - gap))
-    return { x: fitX(Math.round(point.x), dimensions.width, keepInWidth ? viewport.width : width),
+    return { x: fitX(Math.round(point.x), dimensions.width, width),
       y: clamp(Math.round(point.y), 0, maxY) }
   }
 
