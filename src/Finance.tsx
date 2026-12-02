@@ -2,28 +2,33 @@ import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from './Icon'
 import {
-  balancePeriodId, calendarRange, currency, displayDate, displayExpenseDate, includesDate,
-  localDateTime, parseMoney, validExpenseDate, validRange,
+  calendarRange, currency, displayDate, displayTransactionDate, includesDate,
+  localDateTime, parseMoney, validTransactionDate, validRange,
 } from './financeData'
-import type { DateRange, Expense, FinanceData } from './financeData'
+import type { DateRange, FinanceData, Transaction } from './financeData'
 import { normalize } from './workspace'
 import './Finance.css'
 
 type Save = (data: FinanceData, message: string) => Promise<boolean>
+type TransactionKind = 'expenses' | 'incomes'
 
-const moneyInput = (cents: number) => (cents / 100).toFixed(2).replace('.', ',')
 const moneyLabel = (cents: number) => currency.format(cents / 100)
 const percentLabel = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 1 })
 const moneyError = 'Informe um valor em reais com até duas casas decimais, sem separador de milhar.'
 
-function Distribution({ data, expenses, total }: { data: FinanceData; expenses: Expense[]; total: number }) {
+function Distribution({ categories, transactions, total, label }: {
+  categories: FinanceData['categories']
+  transactions: Transaction[]
+  total: number
+  label: string
+}) {
   const totals = new Map<string, number>()
-  for (const expense of expenses) {
-    totals.set(expense.categoryId, (totals.get(expense.categoryId) ?? 0) + expense.cents)
+  for (const transaction of transactions) {
+    totals.set(transaction.categoryId, (totals.get(transaction.categoryId) ?? 0) + transaction.cents)
   }
   let cumulative = 0
   const parts = []
-  for (const [index, category] of data.categories.entries()) {
+  for (const [index, category] of categories.entries()) {
     const amount = totals.get(category.id)
     if (!amount) continue
     const start = cumulative / total * 100
@@ -36,7 +41,7 @@ function Distribution({ data, expenses, total }: { data: FinanceData; expenses: 
   }
   return (
     <section className="finance-panel" aria-labelledby="finance-distribution">
-      <h2 id="finance-distribution">Gastos por categoria</h2>
+      <h2 id="finance-distribution">{label} por categoria</h2>
       {parts.length > 0 ? (
         <div className="finance-distribution">
           <div className="finance-pie" aria-hidden="true"
@@ -51,16 +56,17 @@ function Distribution({ data, expenses, total }: { data: FinanceData; expenses: 
             ))}
           </ul>
         </div>
-      ) : <p className="finance-hint">O gráfico aparece quando houver gastos no período.</p>}
+      ) : <p className="finance-hint">O gráfico aparece quando houver {label.toLowerCase()} no período.</p>}
     </section>
   )
 }
 
-function ExpenseForm({ data, range, custom, editing, onSave, onFinish }: {
+function TransactionForm({ data, kind, range, custom, editing, onSave, onFinish }: {
   data: FinanceData
+  kind: TransactionKind
   range: DateRange
   custom: boolean
-  editing?: Expense
+  editing?: Transaction
   onSave: Save
   onFinish: (month?: string) => void
 }) {
@@ -69,6 +75,8 @@ function ExpenseForm({ data, range, custom, editing, onSave, onFinish }: {
   const [categoryError, setCategoryError] = useState('')
   const [error, setError] = useState('')
   const [deleting, setDeleting] = useState(false)
+  const transactions = data[kind] ?? []
+  const entry = kind === 'incomes' ? 'ganho' : 'gasto'
   const now = localDateTime()
   const start = includesDate(range, now) ? now : range.start + 'T' + now.slice(11)
 
@@ -89,7 +97,7 @@ function ExpenseForm({ data, range, custom, editing, onSave, onFinish }: {
     }
   }
 
-  async function saveExpense(event: FormEvent<HTMLFormElement>) {
+  async function saveTransaction(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
     const fields = new FormData(form)
@@ -99,23 +107,25 @@ function ExpenseForm({ data, range, custom, editing, onSave, onFinish }: {
     if (!description) return setError('Informe uma descrição.')
     if (!data.categories.some((category) => category.id === categoryId)) return setError('Escolha uma categoria.')
     if (cents === null) return setError(moneyError)
-    if (cents <= 0) return setError('O valor do gasto deve ser maior que zero.')
-    if (!validExpenseDate(dateTime)) return setError('Informe uma data e hora válidas.')
+    if (cents <= 0) return setError('O valor deve ser maior que zero.')
+    if (!validTransactionDate(dateTime)) return setError('Informe uma data e hora válidas.')
     if (custom && !includesDate(range, dateTime)) return setError('Escolha uma data dentro do período exibido.')
-    const expense = { id: editing?.id ?? crypto.randomUUID(), description, categoryId, cents, dateTime }
-    const expenses = editing
-      ? data.expenses.map((item) => item.id === editing.id ? expense : item)
-      : [...data.expenses, expense]
-    if (await onSave({ ...data, expenses }, editing ? 'Gasto atualizado.' : 'Gasto registrado.')) {
+    const transaction = { id: editing?.id ?? crypto.randomUUID(), description, categoryId, cents, dateTime }
+    const updated = editing
+      ? transactions.map((item) => item.id === editing.id ? transaction : item)
+      : [...transactions, transaction]
+    const label = kind === 'incomes' ? 'Ganho' : 'Gasto'
+    if (await onSave({ ...data, [kind]: updated }, label + (editing ? ' atualizado.' : ' registrado.'))) {
       setError('')
       form.reset()
       onFinish(dateTime.slice(0, 7))
     }
   }
 
-  async function deleteExpense() {
+  async function deleteTransaction() {
     if (!editing) return
-    if (await onSave({ ...data, expenses: data.expenses.filter((item) => item.id !== editing.id) }, 'Gasto excluído.')) {
+    const updated = transactions.filter((item) => item.id !== editing.id)
+    if (await onSave({ ...data, [kind]: updated }, kind === 'incomes' ? 'Ganho excluído.' : 'Gasto excluído.')) {
       onFinish()
     }
   }
@@ -123,7 +133,7 @@ function ExpenseForm({ data, range, custom, editing, onSave, onFinish }: {
   return (
     <section className="finance-panel" aria-labelledby="finance-entry">
       <header className="finance-panel-heading">
-        <h2 id="finance-entry">{editing ? 'Editar gasto' : 'Registrar gasto'}</h2>
+        <h2 id="finance-entry">{editing ? 'Editar ' + entry : 'Registrar ' + entry}</h2>
         <button type="button" className="button secondary" aria-expanded={categoryOpen}
           aria-controls={categoryOpen ? 'finance-category-form' : undefined}
           onClick={() => setCategoryOpen(!categoryOpen)}><Icon name="plus" />Nova categoria</button>
@@ -137,7 +147,7 @@ function ExpenseForm({ data, range, custom, editing, onSave, onFinish }: {
           {categoryError && <p className="finance-error" role="alert">{categoryError}</p>}
         </form>
       )}
-      <form className="finance-expense-form" onSubmit={saveExpense} onChange={() => setError('')}>
+      <form className="finance-transaction-form" onSubmit={saveTransaction} onChange={() => setError('')}>
         <label>Descrição
           <input name="description" maxLength={120} required defaultValue={editing?.description} autoFocus={!!editing} />
         </label>
@@ -149,7 +159,7 @@ function ExpenseForm({ data, range, custom, editing, onSave, onFinish }: {
         </label>
         <label>Valor (R$)
           <input name="amount" required inputMode="decimal" placeholder="0,00" maxLength={12}
-            defaultValue={editing && moneyInput(editing.cents)} />
+            defaultValue={editing && (editing.cents / 100).toFixed(2).replace('.', ',')} />
         </label>
         <label>Data e hora
           <input type="datetime-local" name="dateTime" required defaultValue={editing?.dateTime ?? start}
@@ -157,7 +167,7 @@ function ExpenseForm({ data, range, custom, editing, onSave, onFinish }: {
         </label>
         <div className="finance-form-actions">
           <button className="button primary" type="submit" disabled={!data.categories.length}>
-            <Icon name={editing ? 'check' : 'plus'} />{editing ? 'Salvar gasto' : 'Adicionar gasto'}
+            <Icon name={editing ? 'check' : 'plus'} />{editing ? 'Salvar ' + entry : 'Adicionar ' + entry}
           </button>
           {editing && <button type="button" className="button secondary" onClick={() => onFinish()}>Cancelar</button>}
           {editing && <button type="button" className="button secondary" onClick={() => setDeleting(!deleting)}>Excluir</button>}
@@ -165,7 +175,7 @@ function ExpenseForm({ data, range, custom, editing, onSave, onFinish }: {
         {error && <p className="finance-error" role="alert">{error}</p>}
         {deleting && <div className="finance-delete">
           <p>Excluir “{editing?.description}”?</p>
-          <button type="button" className="button danger" onClick={deleteExpense}>Confirmar exclusão</button>
+          <button type="button" className="button danger" onClick={deleteTransaction}>Confirmar exclusão</button>
         </div>}
       </form>
     </section>
@@ -186,41 +196,31 @@ export function Finance({ data, onSave, viewer }: { data: FinanceData; onSave: S
   })
   const [rangeError, setRangeError] = useState('')
   const [editingId, setEditingId] = useState('')
-  const [balanceError, setBalanceError] = useState('')
+  const [kind, setKind] = useState<TransactionKind>('expenses')
   const range = customRange ?? calendarRange(month)
-  const periodId = balancePeriodId(range)
   const periodLabel = customRange ? 'período' : 'mês'
   const expenses = data.expenses.filter((item) => includesDate(range, item.dateTime))
-    .sort((a, b) => b.dateTime.localeCompare(a.dateTime))
+  const incomes = (data.incomes ?? []).filter((item) => includesDate(range, item.dateTime))
+  const showingIncome = kind === 'incomes'
+  const transactionLabel = showingIncome ? 'Ganhos' : 'Gastos'
+  const transactions = (showingIncome ? incomes : expenses).sort((a, b) => b.dateTime.localeCompare(a.dateTime))
+  const entry = showingIncome ? 'ganho' : 'gasto'
   const categories = new Map(data.categories.map((category) => [category.id, category.name]))
-  const total = expenses.reduce((sum, expense) => sum + expense.cents, 0)
-  const balance = data.balances.find((item) => item.id === periodId)
-  const remaining = balance ? balance.cents - total : null
-
-  async function saveBalance(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const cents = parseMoney(String(new FormData(event.currentTarget).get('balance') ?? ''))
-    if (cents === null) return setBalanceError(moneyError)
-    const entry = { id: periodId, cents }
-    const balances = balance ? data.balances.map((item) => item.id === periodId ? entry : item) : [...data.balances, entry]
-    if (await onSave({ ...data, balances }, 'Saldo atualizado.')) setBalanceError('')
-  }
-
-  function resetPeriodForms() {
-    setEditingId('')
-    setBalanceError('')
-  }
+  const spent = expenses.reduce((sum, expense) => sum + expense.cents, 0)
+  const earned = incomes.reduce((sum, income) => sum + income.cents, 0)
+  const transactionTotal = showingIncome ? earned : spent
+  const remaining = earned - spent
 
   function selectMonth(value: string) {
     setMonth(value)
     if (monthInput.current && monthInput.current.value !== value) monthInput.current.value = value
-    resetPeriodForms()
+    setEditingId('')
   }
 
   function selectCustomRange(value: DateRange | null) {
     setCustomRange(value)
     setRangeError('')
-    resetPeriodForms()
+    setEditingId('')
     try {
       if (value) localStorage.setItem(preferenceKey, JSON.stringify(value))
       else localStorage.removeItem(preferenceKey)
@@ -236,6 +236,12 @@ export function Finance({ data, onSave, viewer }: { data: FinanceData; onSave: S
       return
     }
     selectCustomRange(nextRange)
+  }
+
+  function selectKind(value: TransactionKind) {
+    if (value === kind) return
+    setKind(value)
+    setEditingId('')
   }
 
   return (
@@ -274,35 +280,32 @@ export function Finance({ data, onSave, viewer }: { data: FinanceData; onSave: S
           {customRange && <p className="finance-period-dates" role="status">
             {displayDate(range.start)} a {displayDate(range.end)}
           </p>}
-          <form className="finance-balance-form" key={periodId + ':' + balance?.cents} onSubmit={saveBalance}>
-            <label>Saldo total do {periodLabel} (R$)
-              <input name="balance" inputMode="decimal" placeholder="0,00" maxLength={12} required
-                defaultValue={balance && moneyInput(balance.cents)} onChange={() => setBalanceError('')} />
-            </label>
-            <button className="button secondary" type="submit">Salvar saldo</button>
-            {balanceError && <p className="finance-error" role="alert">{balanceError}</p>}
-          </form>
           <dl className="finance-totals">
-            <div><dt>Total de gastos</dt><dd>{moneyLabel(total)}</dd></div>
-            <div><dt>Saldo restante</dt>
-              <dd className={remaining !== null && remaining < 0 ? 'finance-negative' : undefined}>
-                {remaining === null ? 'Informe o saldo total' : moneyLabel(remaining)}
+            <div><dt>Total de ganhos</dt><dd>{moneyLabel(earned)}</dd></div>
+            <div><dt>Total de gastos</dt><dd>{moneyLabel(spent)}</dd></div>
+            <div className="finance-remaining"><dt>Saldo restante</dt>
+              <dd className={remaining < 0 ? 'finance-negative' : undefined}>
+                {moneyLabel(remaining)}
               </dd>
             </div>
           </dl>
         </section>
-        <Distribution data={data} expenses={expenses} total={total} />
+        <Distribution categories={data.categories} transactions={transactions} total={transactionTotal} label={transactionLabel} />
       </div>
-      <ExpenseForm key={periodId + ':' + (customRange ? 'custom' : 'month') + ':' + editingId}
-        data={data} range={range} custom={!!customRange}
-        editing={data.expenses.find((item) => item.id === editingId)} onSave={onSave} onFinish={(nextMonth) => {
+      <div className="filters finance-entry-types" role="group" aria-label="Tipo de lançamento">
+        <button type="button" aria-pressed={!showingIncome} onClick={() => selectKind('expenses')}>Gastos</button>
+        <button type="button" aria-pressed={showingIncome} onClick={() => selectKind('incomes')}>Ganhos</button>
+      </div>
+      <TransactionForm key={[range.start, range.end, !!customRange, kind, editingId].join(':')}
+        data={data} kind={kind} range={range} custom={!!customRange}
+        editing={transactions.find((item) => item.id === editingId)} onSave={onSave} onFinish={(nextMonth) => {
           if (!customRange && nextMonth && nextMonth !== month) selectMonth(nextMonth)
           else setEditingId('')
         }} />
-      <section className="finance-panel" aria-labelledby="finance-expenses">
-        <h2 id="finance-expenses">Gastos do {periodLabel}</h2>
-        {expenses.length === 0 && <p className="finance-hint">Nenhum gasto registrado para este {periodLabel}.</p>}
-        <table className="finance-table" aria-labelledby="finance-expenses">
+      <section className="finance-panel" aria-labelledby="finance-transactions">
+        <h2 id="finance-transactions">{transactionLabel} do {periodLabel}</h2>
+        {transactions.length === 0 && <p className="finance-hint">Nenhum {entry} registrado para este {periodLabel}.</p>}
+        <table className="finance-table" aria-labelledby="finance-transactions">
           <thead>
             <tr>
               <th scope="col">Descrição</th><th scope="col">Categoria</th><th scope="col">Data e hora</th>
@@ -310,18 +313,19 @@ export function Finance({ data, onSave, viewer }: { data: FinanceData; onSave: S
             </tr>
           </thead>
           <tbody>
-            {expenses.map((expense) => (
-              <tr key={expense.id}>
-                <th scope="row">{expense.description}</th>
-                <td>{categories.get(expense.categoryId)}</td>
-                <td><time dateTime={expense.dateTime}>{displayExpenseDate(expense.dateTime)}</time></td>
-                <td className="finance-amount">{moneyLabel(expense.cents)}</td>
-                <td><button type="button" className="icon-button" aria-label={'Editar gasto ' + expense.description}
-                  title="Editar gasto" onClick={() => setEditingId(expense.id)}><Icon name="edit" /></button></td>
+            {transactions.map((transaction) => (
+              <tr key={transaction.id}>
+                <th scope="row">{transaction.description}</th>
+                <td>{categories.get(transaction.categoryId)}</td>
+                <td><time dateTime={transaction.dateTime}>{displayTransactionDate(transaction.dateTime)}</time></td>
+                <td className="finance-amount">{moneyLabel(transaction.cents)}</td>
+                <td><button type="button" className="icon-button" aria-label={'Editar ' + entry + ' ' + transaction.description}
+                  title={'Editar ' + entry} onClick={() => setEditingId(transaction.id)}><Icon name="edit" /></button></td>
               </tr>
             ))}
           </tbody>
-          <tfoot><tr><th colSpan={3} scope="row">Total do {periodLabel}</th><td className="finance-amount" colSpan={2}>{moneyLabel(total)}</td></tr></tfoot>
+          <tfoot><tr><th colSpan={3} scope="row">Total do {periodLabel}</th>
+            <td className="finance-amount" colSpan={2}>{moneyLabel(transactionTotal)}</td></tr></tfoot>
         </table>
       </section>
     </div>

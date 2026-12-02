@@ -3,7 +3,7 @@ export interface Category {
   name: string
 }
 
-export interface Expense {
+export interface Transaction {
   id: string
   description: string
   categoryId: string
@@ -13,7 +13,9 @@ export interface Expense {
 
 export interface FinanceData {
   categories: Category[]
-  expenses: Expense[]
+  expenses: Transaction[]
+  incomes?: Transaction[]
+  // Kept so records created before the income register survive a save or sync.
   balances: { id: string; cents: number }[]
 }
 
@@ -28,7 +30,7 @@ const monthPattern = /^\d{4}-(0[1-9]|1[0-2])$/
 const dateTimePattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/
 const maxCents = 99_999_999_999
 
-export function validExpenseDate(value: string) {
+export function validTransactionDate(value: string) {
   if (!dateTimePattern.test(value)) return false
   const date = new Date(value + ':00Z')
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 16) === value
@@ -36,7 +38,7 @@ export function validExpenseDate(value: string) {
 
 export function validRange(range: DateRange) {
   return typeof range?.start === 'string' && typeof range.end === 'string' &&
-    validExpenseDate(range.start + 'T00:00') && validExpenseDate(range.end + 'T00:00') && range.start <= range.end
+    validTransactionDate(range.start + 'T00:00') && validTransactionDate(range.end + 'T00:00') && range.start <= range.end
 }
 
 export function calendarRange(month: string): DateRange {
@@ -49,12 +51,6 @@ export function calendarRange(month: string): DateRange {
 export function includesDate(range: DateRange, dateTime: string) {
   const date = dateTime.slice(0, 10)
   return date >= range.start && date <= range.end
-}
-
-export function balancePeriodId(range: DateRange) {
-  const month = range.start.slice(0, 7)
-  const calendar = calendarRange(month)
-  return range.start === calendar.start && range.end === calendar.end ? month : range.start + '/' + range.end
 }
 
 function validBalancePeriod(id: string) {
@@ -74,10 +70,12 @@ export function parseFinance(value: FinanceData) {
     throw new Error('Dados financeiros inválidos')
   }
   const categories = new Set(value.categories.map((item) => item.id))
-  if (!value.expenses.every((item) => typeof item?.id === 'string' && typeof item.description === 'string' &&
+  const validTransactions = (items: Transaction[]) => Array.isArray(items) && items.every((item) =>
+    typeof item?.id === 'string' && typeof item.description === 'string' &&
     categories.has(item.categoryId) && validCents(item.cents) && item.cents > 0 &&
-    typeof item.dateTime === 'string' && validExpenseDate(item.dateTime))) {
-    throw new Error('Gastos inválidos')
+    typeof item.dateTime === 'string' && validTransactionDate(item.dateTime))
+  if (!validTransactions(value.expenses) || (value.incomes !== undefined && !validTransactions(value.incomes))) {
+    throw new Error('Lançamentos inválidos')
   }
   return value
 }
@@ -96,7 +94,7 @@ export function localDateTime() {
   return local.toISOString().slice(0, 16)
 }
 
-export function displayExpenseDate(value: string) {
+export function displayTransactionDate(value: string) {
   const [date, time] = value.split('T')
   return displayDate(date) + ' às ' + time
 }

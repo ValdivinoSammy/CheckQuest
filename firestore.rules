@@ -10,10 +10,13 @@ service cloud.firestore {
         && (resource == null || !('finance' in resource.data) || 'finance' in request.resource.data)
         && (!('finance' in request.resource.data) ||
           (request.resource.data.finance is map
-            && request.resource.data.finance.keys().hasOnly(['categories', 'expenses', 'balances'])
+            && request.resource.data.finance.keys().hasOnly(['categories', 'expenses', 'incomes', 'balances'])
             && request.resource.data.finance.categories is list
             && request.resource.data.finance.expenses is list
-            && request.resource.data.finance.balances is list));
+            && request.resource.data.finance.balances is list
+            && (!('incomes' in request.resource.data.finance) || request.resource.data.finance.incomes is list)
+            && (resource == null || !('finance' in resource.data) ||
+              !('incomes' in resource.data.finance) || 'incomes' in request.resource.data.finance)));
     }
     match /profilePhotos/{uid} {
       allow get, delete: if request.auth != null && request.auth.uid == uid;

@@ -50,7 +50,7 @@
   font-weight: 400;
 }
 
-.finance-balance-form, .finance-category-form {
+.finance-category-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
@@ -59,9 +59,10 @@
 }
 
 .finance-category-form { max-width: 460px; }
+.filters.finance-entry-types { justify-self: start; margin: 0; }
 .finance-totals {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
   margin: 16px 0 0;
   padding-top: 12px;
@@ -101,7 +102,7 @@
 
 .finance-legend small { display: block; color: var(--muted); }
 .finance-swatch { width: 9px; height: 9px; border-radius: 50%; }
-.finance-expense-form {
+.finance-transaction-form {
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, .62fr) minmax(0, 1.25fr);
   gap: 12px;
@@ -132,7 +133,7 @@
 .finance .icon-button:hover { color: #493460; }
 
 @media (max-width: 820px) {
-  .finance-expense-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .finance-transaction-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 650px) {
@@ -147,6 +148,8 @@
 @media (max-width: 440px) {
   .finance-period-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .finance-period-form .button { grid-column: 1 / -1; justify-self: start; }
-  .finance-expense-form { grid-template-columns: minmax(0, 1fr); }
+  .finance-transaction-form { grid-template-columns: minmax(0, 1fr); }
+  .finance-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .finance-remaining { grid-column: 1 / -1; }
   .finance-distribution { grid-template-columns: minmax(72px, 100px) minmax(0, 1fr); gap: 11px; }
 }

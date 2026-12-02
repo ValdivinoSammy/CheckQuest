@@ -114,6 +114,9 @@ export async function loadAccountWorkspace(uid: string) {
       ...(localFinance && { finance: {
         categories: reconcileItems(localFinance.categories, [], remoteFinance.categories),
         expenses: reconcileItems(localFinance.expenses, [], remoteFinance.expenses),
+        ...((localFinance.incomes || remoteFinance.incomes) && {
+          incomes: reconcileItems(localFinance.incomes ?? [], [], remoteFinance.incomes ?? []),
+        }),
         balances: reconcileItems(localFinance.balances, [], remoteFinance.balances),
       } }),
     }
@@ -144,6 +147,9 @@ export function saveAccountWorkspace(uid: string, before: Workspace, after: Work
       ...(changedFinance && changedFinance !== before.finance && { finance: {
         categories: reconcileItems(currentFinance.categories, previousFinance.categories, changedFinance.categories),
         expenses: reconcileItems(currentFinance.expenses, previousFinance.expenses, changedFinance.expenses),
+        ...((changedFinance.incomes || currentFinance.incomes) && {
+          incomes: reconcileItems(currentFinance.incomes ?? [], previousFinance.incomes ?? [], changedFinance.incomes ?? []),
+        }),
         balances: reconcileItems(currentFinance.balances, previousFinance.balances, changedFinance.balances),
       } }),
     }
