@@ -4,6 +4,7 @@ import { deleteDoc, doc, getDoc, getFirestore, runTransaction, setDoc } from 'fi
 import type { AuthInput } from './AuthScreen'
 import { emptyWorkspace, parseWorkspace, workspaceStorage } from './workspace'
 import type { Workspace } from './workspace'
+import { emptyFinance } from './financeData'
 
 const app = initializeApp({
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -103,10 +104,18 @@ export async function loadAccountWorkspace(uid: string) {
 
   const imported = guest
   const result = await changeWorkspace(uid, (remote) => {
-    if (!imported || (!imported.folders.length && !imported.notes.length)) return remote
+    if (!imported || (!imported.folders.length && !imported.notes.length && !imported.finance)) return remote
+    const localFinance = imported.finance
+    const remoteFinance = remote.finance ?? emptyFinance
     return {
+      ...remote,
       folders: reconcileItems(imported.folders, [], remote.folders),
       notes: reconcileItems(imported.notes, [], remote.notes),
+      ...(localFinance && { finance: {
+        categories: reconcileItems(localFinance.categories, [], remoteFinance.categories),
+        expenses: reconcileItems(localFinance.expenses, [], remoteFinance.expenses),
+        balances: reconcileItems(localFinance.balances, [], remoteFinance.balances),
+      } }),
     }
   })
 
@@ -125,9 +134,18 @@ export function saveAccountWorkspace(uid: string, before: Workspace, after: Work
   return changeWorkspace(uid, (latest) => {
     const folders = reconcileItems(latest.folders, before.folders, after.folders)
     const ids = new Set(folders.map((folder) => folder.id))
+    const previousFinance = before.finance ?? emptyFinance
+    const currentFinance = latest.finance ?? emptyFinance
+    const changedFinance = after.finance
     return {
+      ...latest,
       folders,
       notes: reconcileItems(latest.notes, before.notes, after.notes).filter((note) => ids.has(note.folderId)),
+      ...(changedFinance && changedFinance !== before.finance && { finance: {
+        categories: reconcileItems(currentFinance.categories, previousFinance.categories, changedFinance.categories),
+        expenses: reconcileItems(currentFinance.expenses, previousFinance.expenses, changedFinance.expenses),
+        balances: reconcileItems(currentFinance.balances, previousFinance.balances, changedFinance.balances),
+      } }),
     }
   })
 }

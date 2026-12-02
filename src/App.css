@@ -176,6 +176,9 @@
 }
 .note-copy h3 { font-size: .97rem; line-height: 1.35; font-weight: 720; overflow-wrap: anywhere; }
 .note-copy p { margin-top: 4px; color: var(--muted); font-size: .85rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.entry-time { display: block; margin-top: 3px; color: inherit; font-size: .73rem; overflow-wrap: anywhere; }
+.note-copy .entry-time { color: var(--muted); }
+.subnote-entries > .entry-time { color: var(--ink); padding-inline: 6px; }
 .description-link {
   display: inline-grid; place-items: center; width: 24px; height: 24px; margin-inline: 2px;
   vertical-align: middle; border-radius: 6px; text-decoration: none;
@@ -408,6 +411,7 @@
 :root[data-theme="dark"] .auth-back:hover:not(:disabled) { color: #f4eafa; }
 
 @media (max-width: 1080px) { .notebooks { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 840px) { .topbar-inner .brand > span:last-child { display: none; } }
 @media (max-width: 780px) { .notebooks { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 650px) {
   .topbar-inner {
@@ -424,10 +428,9 @@
   .wall-viewport { height: calc(100dvh - 163px); }
 }
 @media (max-width: 465px) {
-  .shell:not(.mural-mode) .nav-overview span { display: none; }
+  .nav-overview span, .nav-finance span { display: none; }
 }
 @media (max-width: 400px) {
-  .nav-overview span, .topbar-inner .brand > span:last-child { display: none; }
   .topbar-inner .brand-icon, .topbar-inner .avatar { width: 30px; }
 }
 @media (max-width: 355px) {
@@ -439,4 +442,5 @@
   .signed-profile > .icon-button { width: 29px; }
   .page-heading { gap: 11px; }
   .wall-heading p { font-size: .72rem; }
+  .nav-mural span { display: none; }
 }

@@ -7,6 +7,8 @@ import { Avatar, ProfileEditor } from './ProfilePhoto'
 import { useAccount } from './useAccount'
 import type { Account } from './useAccount'
 import { Wall } from './Wall'
+import { Finance } from './Finance'
+import { emptyFinance } from './financeData'
 import { useNoteOrder } from './useNoteOrder'
 import { folderBranch, indexFolders, newFolder, normalize, workspaceStorage } from './workspace'
 import type { Folder, Note, Workspace } from './workspace'
@@ -31,6 +33,15 @@ function tint(folder: Folder): CSSProperties {
 function countLabel(count: number, list = false) {
   if (list) return count === 1 ? '1 item' : `${count} itens`
   return count === 1 ? '1 tarefa' : `${count} tarefas`
+}
+
+const stampFormat = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+
+function TimeStamp({ value, label }: { value?: string | null; label: string }) {
+  if (!value) return null
+  const date = new Date(value)
+  if (!Number.isFinite(date.getTime())) return null
+  return <span className="entry-time">{label} <time dateTime={value}>{stampFormat.format(date)}</time></span>
 }
 
 function readWorkspace() {
@@ -166,6 +177,8 @@ function NoteCard({ note, folder, onToggle, onPin, onEdit, onDelete }: {
       <div className="note-copy">
         <h3>{note.title}</h3>
         {note.body && <TaskDescription body={note.body} />}
+        <TimeStamp value={note.createdAt} label={list ? 'Adicionado em' : 'Criada em'} />
+        {note.done && <TimeStamp value={note.completedAt} label={list ? 'Marcado em' : 'Concluída em'} />}
       </div>
       <div className="note-actions">
         {!list && !note.done && <button type="button" className="icon-button pin-button" aria-pressed={note.pinned}
@@ -222,7 +235,8 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
   const [initial] = useState(() => account ? { workspace: account.workspace, error: '' } : readWorkspace())
   const [workspace, setWorkspace] = useState(initial.workspace)
   const [storageError, setStorageError] = useState(initial.error)
-  const [board, setBoard] = useState(false)
+  const [view, setView] = useState<'overview' | 'wall' | 'finance'>('overview')
+  const board = view === 'wall'
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<typeof filters[number]['id']>('all')
   const [dialog, setDialog] = useState<DialogState | null>(null)
@@ -323,7 +337,7 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
   }
 
   function addEntry(folderId: string, title: string, body: string, message: string) {
-    const note = { id: crypto.randomUUID(), folderId, title, body, done: false, pinned: false }
+    const note = { id: crypto.randomUUID(), folderId, title, body, done: false, pinned: false, createdAt: new Date().toISOString() }
     return commit({ ...workspace, notes: [...notes, note] }, message)
   }
 
@@ -370,7 +384,7 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
       case 'delete-folder': {
         const id = dialog.folder.id
         const removed = new Set([id, ...folderBranch(children, id).map((folder) => folder.id)])
-        if (!await commit({ folders: folders.filter((item) => !removed.has(item.id)), notes: notes.filter((item) => !removed.has(item.folderId)) }, 'Nota excluída.')) return
+        if (!await commit({ ...workspace, folders: folders.filter((item) => !removed.has(item.id)), notes: notes.filter((item) => !removed.has(item.folderId)) }, 'Nota excluída.')) return
         break
       }
     }
@@ -382,7 +396,9 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
     if (!notebook) return null
     const list = notebook.kind === 'list'
     return <NoteCard key={note.id} note={note} folder={notebook}
-      onToggle={() => updateNote(note.id, { done: !note.done, pinned: false },
+      onToggle={() => updateNote(note.id, {
+        done: !note.done, pinned: false, completedAt: note.done ? null : new Date().toISOString(),
+      },
         list ? (note.done ? 'Item reaberto.' : 'Item marcado.') : (note.done ? 'Tarefa reaberta.' : 'Tarefa concluída.'))}
       onPin={() => updateNote(note.id, { pinned: !note.pinned }, note.pinned ? 'Tarefa retirada do mural.' : 'Tarefa fixada no mural.')}
       onEdit={() => setDialog({ type: 'note', note })}
@@ -456,7 +472,10 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
                 onClick={() => setDialog({ type: 'delete-folder', folder })}><Icon name="trash" /></button>}
             </>}
           </header>
-          {expanded && <div className="subnote-entries">{renderEntries(folder, cardList(folder))}</div>}
+          {expanded && <div className="subnote-entries">
+            <TimeStamp value={folder.createdAt} label="Criada em" />
+            {renderEntries(folder, cardList(folder))}
+          </div>}
         </section>,
       )
     }
@@ -467,19 +486,24 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
     <div className={`shell${board ? ' mural-mode' : ''}`}>
       <header className="topbar">
         <div className="topbar-inner">
-          <button type="button" className="brand" aria-label="CheckQuest, visão geral" onClick={() => setBoard(false)}>
+          <button type="button" className="brand" aria-label="CheckQuest, visão geral" onClick={() => setView('overview')}>
             <span className="brand-icon"><Icon name="app" /></span><span>CheckQuest</span>
           </button>
           <nav aria-label="Área de trabalho" className="nav">
             <button type="button" className="nav-button nav-overview" aria-label="Visão geral" title="Visão geral"
-              aria-current={!board ? 'page' : undefined} onClick={() => setBoard(false)}>
+              aria-current={view === 'overview' ? 'page' : undefined} onClick={() => setView('overview')}>
               <Icon name="grid" /><span>Visão geral</span>
             </button>
-            <button type="button" className="nav-button" aria-current={board ? 'page' : undefined} onClick={() => setBoard(true)}>
-              <Icon name="pin" />Mural
+            <button type="button" className="nav-button nav-mural" aria-label="Mural" title="Mural"
+              aria-current={board ? 'page' : undefined} onClick={() => setView('wall')}>
+              <Icon name="pin" /><span>Mural</span>
+            </button>
+            <button type="button" className="nav-button nav-finance" aria-label="Gestão financeira" title="Gestão financeira"
+              aria-current={view === 'finance' ? 'page' : undefined} onClick={() => setView('finance')}>
+              <Icon name="finance" /><span>Financeiro</span>
             </button>
           </nav>
-          {!board && (
+          {view === 'overview' && (
             <div className="search-box">
               <Icon name="search" />
               <input type="search" aria-label="Buscar notas, tarefas e itens" placeholder="Buscar nas notas"
@@ -525,6 +549,9 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
             notebookTitle={(id) => folders.find((folder) => folder.id === id)?.title ?? ''}
             onMove={(id, position, key) => updateNote(id, { [key]: position }, 'Posição da nota atualizada.')}
             onResize={(id, wallScale, position, key) => updateNote(id, { wallScale, [key]: position }, 'Tamanho da nota atualizado.')} />
+        ) : view === 'finance' ? (
+          <Finance data={workspace.finance ?? emptyFinance} viewer={account?.uid ?? 'guest'}
+            onSave={(finance, message) => commit({ ...workspace, finance }, message)} />
         ) : (
           <>
             <header className="page-heading">
@@ -557,6 +584,7 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
                       <div>
                         <h2 id={`notebook-${notebook.id}`}>{notebook.title}</h2>
                         <p>{countLabel(branches.get(notebook.id)!.entries.length, notebook.kind === 'list')}</p>
+                        <TimeStamp value={notebook.createdAt} label="Criada em" />
                       </div>
                       <div className="notebook-actions">
                         {canReorder && <button type="button" className="icon-button notebook-grip"

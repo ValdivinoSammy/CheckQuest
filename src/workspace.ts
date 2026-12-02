@@ -1,9 +1,13 @@
-﻿export interface Folder {
+﻿import { parseFinance } from './financeData'
+import type { FinanceData } from './financeData'
+
+export interface Folder {
   id: string
   title: string
   hue: number
   kind?: 'tasks' | 'list'
   parentId?: string
+  createdAt?: string
 }
 
 export interface Note {
@@ -13,6 +17,8 @@ export interface Note {
   body: string
   done: boolean
   pinned: boolean
+  createdAt?: string
+  completedAt?: string | null
   position?: Point
   mobilePosition?: Point
   wallSize?: number
@@ -27,6 +33,7 @@ export interface Point {
 export interface Workspace {
   folders: Folder[]
   notes: Note[]
+  finance?: FinanceData
 }
 
 export function indexFolders(folders: Folder[]) {
@@ -68,7 +75,7 @@ export function parseWorkspace(value: unknown): Workspace {
   if (ids.size !== data.folders.length || folderBranch(indexFolders(data.folders)).length !== ids.size) {
     throw new Error('Hierarquia de notas inválida')
   }
-  return clearCompletedPins(data)
+  return clearCompletedPins(data.finance === undefined ? data : { ...data, finance: parseFinance(data.finance) })
 }
 
 export const emptyWorkspace: Workspace = { folders: [], notes: [] }
@@ -93,7 +100,7 @@ export function newFolder(title: string, folders: Folder[], kind: NonNullable<Fo
     hue = (folders.length * 137.508) % 360
     while (folders.some((folder) => folder.hue === hue)) hue = (hue + 137.508) % 360
   }
-  const folder = { id: crypto.randomUUID(), title, hue, kind }
+  const folder = { id: crypto.randomUUID(), title, hue, kind, createdAt: new Date().toISOString() }
   return parentId === undefined ? folder : { ...folder, parentId }
 }
 

@@ -4,9 +4,16 @@ service cloud.firestore {
     match /workspaces/{uid} {
       allow read: if request.auth != null && request.auth.uid == uid;
       allow create, update: if request.auth != null && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['folders', 'notes'])
+        && request.resource.data.keys().hasOnly(['folders', 'notes', 'finance'])
         && request.resource.data.folders is list
-        && request.resource.data.notes is list;
+        && request.resource.data.notes is list
+        && (resource == null || !('finance' in resource.data) || 'finance' in request.resource.data)
+        && (!('finance' in request.resource.data) ||
+          (request.resource.data.finance is map
+            && request.resource.data.finance.keys().hasOnly(['categories', 'expenses', 'balances'])
+            && request.resource.data.finance.categories is list
+            && request.resource.data.finance.expenses is list
+            && request.resource.data.finance.balances is list));
     }
     match /profilePhotos/{uid} {
       allow get, delete: if request.auth != null && request.auth.uid == uid;
