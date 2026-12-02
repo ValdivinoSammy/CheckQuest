@@ -15,7 +15,6 @@ export interface FinanceData {
   categories: Category[]
   expenses: Transaction[]
   incomes?: Transaction[]
-  // Kept so records created before the income register survive a save or sync.
   balances: { id: string; cents: number }[]
 }
 
@@ -51,6 +50,12 @@ export function calendarRange(month: string): DateRange {
 export function includesDate(range: DateRange, dateTime: string) {
   const date = dateTime.slice(0, 10)
   return date >= range.start && date <= range.end
+}
+
+export function balancePeriodId(range: DateRange) {
+  const month = range.start.slice(0, 7)
+  const calendar = calendarRange(month)
+  return range.start === calendar.start && range.end === calendar.end ? month : range.start + '/' + range.end
 }
 
 function validBalancePeriod(id: string) {

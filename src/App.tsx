@@ -312,9 +312,12 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
         setWorkspace(await saveAccountWorkspace(account.uid, workspace, next))
         setStatus(message)
         return true
-      } catch {
+      } catch (error) {
         setWorkspace(workspace)
-        setStorageError('Não foi possível salvar na conta. Verifique a conexão e tente novamente.')
+        const denied = error instanceof Error && 'code' in error && error.code === 'permission-denied'
+        setStorageError(denied
+          ? 'O Firestore recusou o salvamento. Verifique as permissões da conta e as regras publicadas do projeto.'
+          : 'Não foi possível salvar na conta. Verifique a conexão e tente novamente.')
         return false
       } finally {
         writePending.current = false

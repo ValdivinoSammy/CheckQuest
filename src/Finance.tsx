@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from './Icon'
 import {
-  calendarRange, currency, displayDate, displayTransactionDate, includesDate,
+  balancePeriodId, calendarRange, currency, displayDate, displayTransactionDate, includesDate,
   localDateTime, parseMoney, validTransactionDate, validRange,
 } from './financeData'
 import type { DateRange, FinanceData, Transaction } from './financeData'
@@ -196,8 +196,10 @@ export function Finance({ data, onSave, viewer }: { data: FinanceData; onSave: S
   })
   const [rangeError, setRangeError] = useState('')
   const [editingId, setEditingId] = useState('')
+  const [balanceError, setBalanceError] = useState('')
   const [kind, setKind] = useState<TransactionKind>('expenses')
   const range = customRange ?? calendarRange(month)
+  const periodId = balancePeriodId(range)
   const periodLabel = customRange ? 'período' : 'mês'
   const expenses = data.expenses.filter((item) => includesDate(range, item.dateTime))
   const incomes = (data.incomes ?? []).filter((item) => includesDate(range, item.dateTime))
@@ -209,18 +211,32 @@ export function Finance({ data, onSave, viewer }: { data: FinanceData; onSave: S
   const spent = expenses.reduce((sum, expense) => sum + expense.cents, 0)
   const earned = incomes.reduce((sum, income) => sum + income.cents, 0)
   const transactionTotal = showingIncome ? earned : spent
-  const remaining = earned - spent
+  const balance = data.balances.find((item) => item.id === periodId)
+  const remaining = (balance?.cents ?? 0) + earned - spent
+
+  async function saveBalance(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const cents = parseMoney(String(new FormData(event.currentTarget).get('balance') ?? ''))
+    if (cents === null) return setBalanceError(moneyError)
+    const entry = { id: periodId, cents }
+    const balances = balance
+      ? data.balances.map((item) => item.id === periodId ? entry : item)
+      : [...data.balances, entry]
+    if (await onSave({ ...data, balances }, 'Saldo inicial atualizado.')) setBalanceError('')
+  }
 
   function selectMonth(value: string) {
     setMonth(value)
     if (monthInput.current && monthInput.current.value !== value) monthInput.current.value = value
     setEditingId('')
+    setBalanceError('')
   }
 
   function selectCustomRange(value: DateRange | null) {
     setCustomRange(value)
     setRangeError('')
     setEditingId('')
+    setBalanceError('')
     try {
       if (value) localStorage.setItem(preferenceKey, JSON.stringify(value))
       else localStorage.removeItem(preferenceKey)
@@ -280,6 +296,15 @@ export function Finance({ data, onSave, viewer }: { data: FinanceData; onSave: S
           {customRange && <p className="finance-period-dates" role="status">
             {displayDate(range.start)} a {displayDate(range.end)}
           </p>}
+          <form className="finance-balance-form" key={periodId + ':' + balance?.cents} onSubmit={saveBalance}>
+            <label>Saldo inicial (R$)
+              <input name="balance" inputMode="decimal" placeholder="0,00" maxLength={12} required
+                defaultValue={balance && (balance.cents / 100).toFixed(2).replace('.', ',')}
+                onChange={() => setBalanceError('')} />
+            </label>
+            <button className="button secondary" type="submit">Salvar saldo</button>
+            {balanceError && <p className="finance-error" role="alert">{balanceError}</p>}
+          </form>
           <dl className="finance-totals">
             <div><dt>Total de ganhos</dt><dd>{moneyLabel(earned)}</dd></div>
             <div><dt>Total de gastos</dt><dd>{moneyLabel(spent)}</dd></div>

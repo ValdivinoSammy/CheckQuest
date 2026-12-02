@@ -50,7 +50,7 @@
   font-weight: 400;
 }
 
-.finance-category-form {
+.finance-balance-form, .finance-category-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
