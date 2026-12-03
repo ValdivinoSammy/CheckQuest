@@ -15,10 +15,46 @@ export interface FinanceData {
   categories: Category[]
   expenses: Transaction[]
   incomes?: Transaction[]
+  receivables?: Transaction[]
   balances: { id: string; cents: number }[]
 }
 
 export const emptyFinance: FinanceData = { categories: [], expenses: [], balances: [] }
+
+export interface CategoryRemoval {
+  id: string
+  replacementId?: string
+}
+
+export class CategoryRemovalConflict extends Error {
+  constructor() {
+    super('As categorias ou os lançamentos mudaram em outro dispositivo. Recarregue a página e tente novamente.')
+  }
+}
+
+export function categoryUsage(data: FinanceData, id: string) {
+  return [data.expenses, data.incomes, data.receivables].reduce((total, items) =>
+    total + (items?.filter((item) => item.categoryId === id).length ?? 0), 0)
+}
+
+export function removeCategory(data: FinanceData, { id, replacementId }: CategoryRemoval): FinanceData {
+  if (!data.categories.some((category) => category.id === id)) return data
+  if (categoryUsage(data, id) === 0) {
+    return { ...data, categories: data.categories.filter((category) => category.id !== id) }
+  }
+  if (!replacementId || replacementId === id || !data.categories.some((category) => category.id === replacementId)) {
+    throw new CategoryRemovalConflict()
+  }
+  const move = (items: Transaction[]) => items.map((item) =>
+    item.categoryId === id ? { ...item, categoryId: replacementId } : item)
+  return {
+    ...data,
+    categories: data.categories.filter((category) => category.id !== id),
+    expenses: move(data.expenses),
+    ...(data.incomes && { incomes: move(data.incomes) }),
+    ...(data.receivables && { receivables: move(data.receivables) }),
+  }
+}
 
 export interface DateRange {
   start: string
@@ -79,7 +115,9 @@ export function parseFinance(value: FinanceData) {
     typeof item?.id === 'string' && typeof item.description === 'string' &&
     categories.has(item.categoryId) && validCents(item.cents) && item.cents > 0 &&
     typeof item.dateTime === 'string' && validTransactionDate(item.dateTime))
-  if (!validTransactions(value.expenses) || (value.incomes !== undefined && !validTransactions(value.incomes))) {
+  if (!validTransactions(value.expenses) ||
+    (value.incomes !== undefined && !validTransactions(value.incomes)) ||
+    (value.receivables !== undefined && !validTransactions(value.receivables))) {
     throw new Error('Lançamentos inválidos')
   }
   return value

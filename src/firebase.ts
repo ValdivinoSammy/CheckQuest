@@ -4,7 +4,8 @@ import { deleteDoc, doc, getDoc, getFirestore, runTransaction, setDoc } from 'fi
 import type { AuthInput } from './AuthScreen'
 import { emptyWorkspace, parseWorkspace, workspaceStorage } from './workspace'
 import type { Workspace } from './workspace'
-import { emptyFinance } from './financeData'
+import { emptyFinance, removeCategory } from './financeData'
+import type { CategoryRemoval, FinanceData } from './financeData'
 
 const app = initializeApp({
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -83,6 +84,29 @@ function reconcileItems<T extends { id: string }>(remote: T[], before: T[], afte
   return result.map((item) => originals.has(item.id) ? ordered[index++] : item)
 }
 
+function reconcileFinance(remote: FinanceData, before: FinanceData, after: FinanceData): FinanceData {
+  const incomeIdsBefore = new Set(before.incomes?.map((item) => item.id))
+  const pendingIdsBefore = new Set(before.receivables?.map((item) => item.id))
+  const latestPending = new Map(remote.receivables?.map((item) => [item.id, item]))
+  const incoming = (after.incomes ?? []).flatMap((item) => {
+    if (incomeIdsBefore.has(item.id) || !pendingIdsBefore.has(item.id)) return [item]
+    // A receipt can only consume a pending item once, using its latest saved amount.
+    const pending = latestPending.get(item.id)
+    return pending ? [{ ...pending, dateTime: item.dateTime }] : []
+  })
+  const incomes = reconcileItems(remote.incomes ?? [], before.incomes ?? [], incoming)
+  const incomeIds = new Set(incomes.map((item) => item.id))
+  const receivables = reconcileItems(remote.receivables ?? [], before.receivables ?? [], after.receivables ?? [])
+    .filter((item) => !incomeIds.has(item.id))
+  return {
+    categories: reconcileItems(remote.categories, before.categories, after.categories),
+    expenses: reconcileItems(remote.expenses, before.expenses, after.expenses),
+    ...(remote.incomes || after.incomes ? { incomes } : {}),
+    ...(remote.receivables || after.receivables ? { receivables } : {}),
+    balances: reconcileItems(remote.balances, before.balances, after.balances),
+  }
+}
+
 function changeWorkspace(uid: string, apply: (latest: Workspace) => Workspace) {
   const reference = doc(db, 'workspaces', uid)
   return runTransaction(db, async (transaction) => {
@@ -111,14 +135,7 @@ export async function loadAccountWorkspace(uid: string) {
       ...remote,
       folders: reconcileItems(imported.folders, [], remote.folders),
       notes: reconcileItems(imported.notes, [], remote.notes),
-      ...(localFinance && { finance: {
-        categories: reconcileItems(localFinance.categories, [], remoteFinance.categories),
-        expenses: reconcileItems(localFinance.expenses, [], remoteFinance.expenses),
-        ...((localFinance.incomes || remoteFinance.incomes) && {
-          incomes: reconcileItems(localFinance.incomes ?? [], [], remoteFinance.incomes ?? []),
-        }),
-        balances: reconcileItems(localFinance.balances, [], remoteFinance.balances),
-      } }),
+      ...(localFinance && { finance: reconcileFinance(localFinance, emptyFinance, remoteFinance) }),
     }
   })
 
@@ -133,7 +150,7 @@ export async function loadAccountWorkspace(uid: string) {
   return result
 }
 
-export function saveAccountWorkspace(uid: string, before: Workspace, after: Workspace) {
+export function saveAccountWorkspace(uid: string, before: Workspace, after: Workspace, categoryRemoval?: CategoryRemoval) {
   return changeWorkspace(uid, (latest) => {
     const folders = reconcileItems(latest.folders, before.folders, after.folders)
     const ids = new Set(folders.map((folder) => folder.id))
@@ -144,14 +161,11 @@ export function saveAccountWorkspace(uid: string, before: Workspace, after: Work
       ...latest,
       folders,
       notes: reconcileItems(latest.notes, before.notes, after.notes).filter((note) => ids.has(note.folderId)),
-      ...(changedFinance && changedFinance !== before.finance && { finance: {
-        categories: reconcileItems(currentFinance.categories, previousFinance.categories, changedFinance.categories),
-        expenses: reconcileItems(currentFinance.expenses, previousFinance.expenses, changedFinance.expenses),
-        ...((changedFinance.incomes || currentFinance.incomes) && {
-          incomes: reconcileItems(currentFinance.incomes ?? [], previousFinance.incomes ?? [], changedFinance.incomes ?? []),
-        }),
-        balances: reconcileItems(currentFinance.balances, previousFinance.balances, changedFinance.balances),
-      } }),
+      ...(changedFinance && changedFinance !== before.finance && {
+        finance: categoryRemoval
+          ? removeCategory(currentFinance, categoryRemoval)
+          : reconcileFinance(currentFinance, previousFinance, changedFinance),
+      }),
     }
   })
 }

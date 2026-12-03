@@ -8,7 +8,8 @@ import { useAccount } from './useAccount'
 import type { Account } from './useAccount'
 import { Wall } from './Wall'
 import { Finance } from './Finance'
-import { emptyFinance } from './financeData'
+import { CategoryRemovalConflict, emptyFinance } from './financeData'
+import type { CategoryRemoval } from './financeData'
 import { useNoteOrder } from './useNoteOrder'
 import { folderBranch, indexFolders, newFolder, normalize, workspaceStorage } from './workspace'
 import type { Folder, Note, Workspace } from './workspace'
@@ -207,6 +208,19 @@ export default function App() {
     try { localStorage.setItem('checkquest.theme', theme) } catch { /* The current page can still use the theme. */ }
   }, [darkTheme])
 
+  if (session.connecting && !authOpen) {
+    return (
+      <main className="loading-screen" aria-labelledby="loading-title">
+        <div className="loading-sheets" aria-hidden="true">
+          <span className="loading-sheet"><Icon name="app" /></span>
+        </div>
+        <h1 id="loading-title">CheckQuest</h1>
+        <p role="status">Carregando seu espaço…</p>
+        <div className="loading-track" aria-hidden="true" />
+      </main>
+    )
+  }
+
   if (authOpen && !session.account) {
     return <AuthScreen pending={session.pending} error={session.error} onSubmit={session.submit}
       onBack={() => setAuthOpen(false)} onClear={() => session.setError('')} />
@@ -300,7 +314,7 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
     void commit({ ...workspace, folders: ordered }, `Nota ${moved.title} movida para a posição ${position}.`)
   }
 
-  async function commit(next: Workspace, message: string) {
+  async function commit(next: Workspace, message: string, categoryRemoval?: CategoryRemoval) {
     if (writePending.current) return false
     if (account) {
       writePending.current = true
@@ -309,13 +323,13 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
       setWorkspace(next)
       try {
         const { saveAccountWorkspace } = await import('./firebase')
-        setWorkspace(await saveAccountWorkspace(account.uid, workspace, next))
+        setWorkspace(await saveAccountWorkspace(account.uid, workspace, next, categoryRemoval))
         setStatus(message)
         return true
       } catch (error) {
         setWorkspace(workspace)
         const denied = error instanceof Error && 'code' in error && error.code === 'permission-denied'
-        setStorageError(denied
+        setStorageError(error instanceof CategoryRemovalConflict ? error.message : denied
           ? 'O Firestore recusou o salvamento. Verifique as permissões da conta e as regras publicadas do projeto.'
           : 'Não foi possível salvar na conta. Verifique a conexão e tente novamente.')
         return false
@@ -554,7 +568,7 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
             onResize={(id, wallScale, position, key) => updateNote(id, { wallScale, [key]: position }, 'Tamanho da nota atualizado.')} />
         ) : view === 'finance' ? (
           <Finance data={workspace.finance ?? emptyFinance} viewer={account?.uid ?? 'guest'}
-            onSave={(finance, message) => commit({ ...workspace, finance }, message)} />
+            onSave={(finance, message, categoryRemoval) => commit({ ...workspace, finance }, message, categoryRemoval)} />
         ) : (
           <>
             <header className="page-heading">

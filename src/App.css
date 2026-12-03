@@ -1,4 +1,45 @@
 .shell { display: flex; flex-direction: column; min-height: 100dvh; background: var(--page-bg); color: var(--page-text); }
+.loading-screen {
+  --loading-sheet-green: #b7decb;
+  --loading-sheet-gold: #f0d8ac;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  min-height: 100vh; min-height: 100dvh;
+  padding: 32px 20px; background: var(--page-bg); color: var(--page-text); text-align: center;
+}
+:root[data-theme="dark"] .loading-screen {
+  --loading-sheet-green: #658c7c;
+  --loading-sheet-gold: #ae8e65;
+}
+.loading-sheets { position: relative; width: 80px; height: 82px; margin-bottom: 23px; isolation: isolate; }
+.loading-sheets::before, .loading-sheets::after, .loading-sheet {
+  position: absolute; inset: 5px 7px; border-radius: 14px;
+  box-shadow: 0 4px 10px #281b3326;
+}
+.loading-sheets::before {
+  content: ""; z-index: -2; background: var(--loading-sheet-green); transform: translate(-10px, 2px) rotate(-17deg);
+}
+.loading-sheets::after {
+  content: ""; z-index: -1; background: var(--loading-sheet-gold); transform: translate(10px, 2px) rotate(17deg);
+}
+.loading-sheet { display: grid; place-items: center; background: #60487b; color: #faf5fd; }
+.loading-sheet svg { width: 38px; height: 38px; }
+.loading-screen h1 { font: 600 clamp(2.4rem, 8vw, 3.2rem)/1 Georgia, serif; letter-spacing: -.04em; }
+.loading-screen p { margin-top: 12px; color: var(--muted); }
+.loading-track {
+  width: 116px; height: 4px; margin-top: 21px;
+  overflow: hidden; border-radius: 4px; background: var(--line);
+}
+.loading-track::after {
+  content: ""; display: block; width: 42%; height: 100%;
+  border-radius: inherit; background: var(--accent); transform: translateX(70%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .loading-track::after { animation: loading-sweep 1.45s ease-in-out infinite alternate; }
+}
+@keyframes loading-sweep {
+  from { transform: translateX(0); }
+  to { transform: translateX(138%); }
+}
 .topbar { border-bottom: 1px solid var(--line); background: #f7f2ed; }
 .topbar-inner {
   width: min(100%, 1512px); margin-inline: auto; min-height: 66px;

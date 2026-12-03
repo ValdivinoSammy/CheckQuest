@@ -59,10 +59,23 @@
 }
 
 .finance-category-form { max-width: 460px; }
+.finance-category-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.finance-category-manager {
+  display: grid; gap: 8px; max-width: 460px; margin-top: 13px;
+  padding: 12px; border: 1px solid var(--line); border-radius: 8px;
+}
+.finance-category-manager h3 { font-size: 1rem; }
+.finance-category-manager .finance-hint { margin: 0; }
+.finance-category-list { display: grid; gap: 3px; list-style: none; margin: 0; padding: 0; }
+.finance-category-list li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center; gap: 4px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere;
+}
+.finance-category-edit { display: grid; gap: 8px; overflow-wrap: anywhere; }
 .filters.finance-entry-types { justify-self: start; margin: 0; }
 .finance-totals {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
   margin: 16px 0 0;
   padding-top: 12px;
@@ -123,6 +136,9 @@
 .finance-table thead { color: var(--muted); font-size: .83rem; }
 .finance-table thead th:first-child { width: 34%; }
 .finance-table thead th:last-child { width: 42px; }
+.finance-table[data-receivables="true"] thead th:last-child { width: 76px; }
+.finance-row-actions { display: flex; justify-content: flex-end; gap: 2px; }
+.finance .finance-receive { border: 1px solid var(--line); }
 .finance-table tbody th { font-weight: 650; }
 .finance-table tbody time { color: var(--muted); }
 .finance-table thead th:nth-last-child(2), .finance-amount { text-align: right; }
@@ -134,6 +150,7 @@
 
 @media (max-width: 820px) {
   .finance-transaction-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .finance-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 650px) {
@@ -149,7 +166,7 @@
   .finance-period-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .finance-period-form .button { grid-column: 1 / -1; justify-self: start; }
   .finance-transaction-form { grid-template-columns: minmax(0, 1fr); }
-  .finance-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .finance-remaining { grid-column: 1 / -1; }
+  .finance-table[data-receivables="true"] thead th:last-child { width: 34px; }
+  .finance-table[data-receivables="true"] .finance-row-actions { flex-direction: column; }
   .finance-distribution { grid-template-columns: minmax(72px, 100px) minmax(0, 1fr); gap: 11px; }
 }

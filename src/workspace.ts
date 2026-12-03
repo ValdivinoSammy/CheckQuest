@@ -1,5 +1,5 @@
 ﻿import { parseFinance } from './financeData'
-import type { FinanceData } from './financeData'
+import type { Category, FinanceData } from './financeData'
 
 export interface Folder {
   id: string
@@ -102,6 +102,15 @@ export function newFolder(title: string, folders: Folder[], kind: NonNullable<Fo
   }
   const folder = { id: crypto.randomUUID(), title, hue, kind, createdAt: new Date().toISOString() }
   return parentId === undefined ? folder : { ...folder, parentId }
+}
+
+export function categoryNameError(categories: Category[], name: string, editingId?: string) {
+  if (!name) return 'Informe o nome da categoria.'
+  const normalized = normalize(name)
+  if (categories.some((category) => category.id !== editingId && normalize(category.name) === normalized)) {
+    return 'Já existe uma categoria com esse nome.'
+  }
+  return ''
 }
 
 export function normalize(text: string) {
