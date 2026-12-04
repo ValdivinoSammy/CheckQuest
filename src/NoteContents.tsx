@@ -2,11 +2,13 @@ import { useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Icon } from './Icon'
 
-const linkPattern = /\b(?:https?:\/\/|www\.)[^\s<>"']+/giu
+const linkPattern = /\b(?:https?:\/\/|www\.)[^\s<>"]+/giu
 
-function linkText(match: string) {
+function linkText(match: string, preceding?: string) {
   let value = match.replace(/[.,!?;:]+$/u, '')
   while (value.endsWith(')') && value.split(')').length > value.split('(').length) value = value.slice(0, -1)
+  const closingQuote = preceding === "'" ? "'" : preceding === '‘' ? '’' : undefined
+  if (closingQuote && value.endsWith(closingQuote)) value = value.slice(0, -1)
   return value
 }
 
@@ -14,7 +16,7 @@ export function TaskDescription({ body }: { body: string }) {
   const parts: ReactNode[] = []
   let start = 0
   for (const match of body.matchAll(linkPattern)) {
-    const text = linkText(match[0])
+    const text = linkText(match[0], body[match.index - 1])
     let url: URL
     try {
       url = new URL(/^www\./iu.test(text) ? `https://${text}` : text)
