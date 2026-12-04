@@ -9,6 +9,7 @@ export interface Transaction {
   categoryId: string
   cents: number
   dateTime: string
+  paid?: boolean
 }
 
 export interface FinanceData {
@@ -111,13 +112,15 @@ export function parseFinance(value: FinanceData) {
     throw new Error('Dados financeiros inválidos')
   }
   const categories = new Set(value.categories.map((item) => item.id))
-  const validTransactions = (items: Transaction[]) => Array.isArray(items) && items.every((item) =>
+  const validTransactions = (items: Transaction[], allowUncategorized = false) => Array.isArray(items) && items.every((item) =>
     typeof item?.id === 'string' && typeof item.description === 'string' &&
-    categories.has(item.categoryId) && validCents(item.cents) && item.cents > 0 &&
-    typeof item.dateTime === 'string' && validTransactionDate(item.dateTime))
+    (categories.has(item.categoryId) || (allowUncategorized && item.categoryId === '')) &&
+    validCents(item.cents) && item.cents > 0 &&
+    typeof item.dateTime === 'string' && validTransactionDate(item.dateTime) &&
+    (item.paid === undefined || typeof item.paid === 'boolean'))
   if (!validTransactions(value.expenses) ||
-    (value.incomes !== undefined && !validTransactions(value.incomes)) ||
-    (value.receivables !== undefined && !validTransactions(value.receivables))) {
+    (value.incomes !== undefined && !validTransactions(value.incomes, true)) ||
+    (value.receivables !== undefined && !validTransactions(value.receivables, true))) {
     throw new Error('Lançamentos inválidos')
   }
   return value
