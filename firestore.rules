@@ -4,9 +4,11 @@ service cloud.firestore {
     match /workspaces/{uid} {
       allow read: if request.auth != null && request.auth.uid == uid;
       allow create, update: if request.auth != null && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['folders', 'notes', 'finance'])
+        && request.resource.data.keys().hasOnly(['folders', 'notes', 'reminders', 'finance'])
         && request.resource.data.folders is list
         && request.resource.data.notes is list
+        && (!('reminders' in request.resource.data) || request.resource.data.reminders is list)
+        && (resource == null || !('reminders' in resource.data) || 'reminders' in request.resource.data)
         && (resource == null || !('finance' in resource.data) || 'finance' in request.resource.data)
         && (!('finance' in request.resource.data) ||
           (request.resource.data.finance is map

@@ -12,7 +12,7 @@ import { CategoryRemovalConflict, emptyFinance } from './financeData'
 import type { CategoryRemoval } from './financeData'
 import { useNoteOrder } from './useNoteOrder'
 import { folderBranch, indexFolders, newFolder, normalize, workspaceStorage } from './workspace'
-import type { Folder, Note, Workspace } from './workspace'
+import type { Folder, Note, WallPlacement, Workspace } from './workspace'
 import './App.css'
 
 type DialogState =
@@ -256,10 +256,28 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
   const [dialog, setDialog] = useState<DialogState | null>(null)
   const [status, setStatus] = useState('')
   const [saving, setSaving] = useState(false)
+  const [now, setNow] = useState(Date.now)
   const [collapsed, setCollapsed] = useState(new Set<string>())
   const [profileEditorOpen, setProfileEditorOpen] = useState(false)
   const writePending = useRef(false)
   const { folders, notes } = workspace
+  const reminders = workspace.reminders ?? []
+  const nextReminder = reminders.reduce((next, reminder) =>
+    reminder.dueAt !== undefined && reminder.dueAt > now ? Math.min(next, reminder.dueAt) : next, Infinity)
+  const dueReminder = reminders.filter((reminder) => reminder.dueAt !== undefined && reminder.dueAt <= now)
+    .sort((first, second) => (second.dueAt ?? 0) - (first.dueAt ?? 0))[0]
+
+  useEffect(() => {
+    if (!Number.isFinite(nextReminder)) return
+    const refresh = () => setNow(Date.now())
+    const timeout = window.setTimeout(refresh, Math.min(2_147_483_647, Math.max(0, nextReminder - Date.now()) + 5))
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearTimeout(timeout)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [nextReminder, now])
+
   const search = normalize(query.trim())
   const listIds = new Set(folders.filter((folder) => folder.kind === 'list').map((folder) => folder.id))
   const isListItem = (note: Note) => listIds.has(note.folderId)
@@ -351,6 +369,26 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
 
   function updateNote(id: string, changes: Partial<Note>, message: string) {
     return commit({ ...workspace, notes: notes.map((note) => note.id === id ? { ...note, ...changes } : note) }, message)
+  }
+
+  function updateWallItem(id: string, changes: WallPlacement, message: string) {
+    if (!reminders.some((reminder) => reminder.id === id)) return updateNote(id, changes, message)
+    return commit({
+      ...workspace,
+      reminders: reminders.map((reminder) => reminder.id === id ? { ...reminder, ...changes } : reminder),
+    }, message)
+  }
+
+  function addReminder(body: string, dueAt?: number) {
+    const reminder = {
+      id: crypto.randomUUID(), body,
+      ...(dueAt !== undefined && { dueAt }),
+    }
+    return commit({ ...workspace, reminders: [...reminders, reminder] }, 'Lembrete adicionado ao mural.')
+  }
+
+  function removeReminder(id: string) {
+    return commit({ ...workspace, reminders: reminders.filter((reminder) => reminder.id !== id) }, 'Lembrete removido.')
   }
 
   function addEntry(folderId: string, title: string, body: string, message: string) {
@@ -561,11 +599,21 @@ function Organizer({ account, pending, sessionError, darkTheme, onThemeToggle, o
       <main className={board ? 'mural-main' : 'content'} inert={pending || saving} aria-busy={pending || saving}>
         {(!dialog || !account) && storageError && <p className="storage-error" role="alert">{storageError}</p>}
         {sessionError && <p className="storage-error" role="alert">{sessionError}</p>}
+        {dueReminder && (
+          <div className="reminder-due-banner">
+            <p role="alert"><strong>Hora do lembrete</strong> {dueReminder.body}</p>
+            <button type="button" className="button secondary" onClick={() => {
+              if (board) void removeReminder(dueReminder.id)
+              else setView('wall')
+            }}>{board ? 'Remover lembrete' : 'Abrir mural'}</button>
+          </div>
+        )}
         {board ? (
-          <Wall notes={pinned} renderNote={renderNote}
+          <Wall notes={pinned} reminders={reminders} now={now} renderNote={renderNote}
             notebookTitle={(id) => folders.find((folder) => folder.id === id)?.title ?? ''}
-            onMove={(id, position, key) => updateNote(id, { [key]: position }, 'Posição da nota atualizada.')}
-            onResize={(id, wallScale, position, key) => updateNote(id, { wallScale, [key]: position }, 'Tamanho da nota atualizado.')} />
+            onMove={(id, position, key) => updateWallItem(id, { [key]: position }, 'Posição atualizada.')}
+            onResize={(id, wallScale, position, key) => updateWallItem(id, { wallScale, [key]: position }, 'Tamanho atualizado.')}
+            onAddReminder={addReminder} onRemoveReminder={removeReminder} />
         ) : view === 'finance' ? (
           <Finance data={workspace.finance ?? emptyFinance} viewer={account?.uid ?? 'guest'}
             onSave={(finance, message, categoryRemoval) => commit({ ...workspace, finance }, message, categoryRemoval)} />

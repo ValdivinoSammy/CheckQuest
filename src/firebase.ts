@@ -128,13 +128,14 @@ export async function loadAccountWorkspace(uid: string) {
 
   const imported = guest
   const result = await changeWorkspace(uid, (remote) => {
-    if (!imported || (!imported.folders.length && !imported.notes.length && !imported.finance)) return remote
+    if (!imported || (!imported.folders.length && !imported.notes.length && !imported.reminders?.length && !imported.finance)) return remote
     const localFinance = imported.finance
     const remoteFinance = remote.finance ?? emptyFinance
     return {
       ...remote,
       folders: reconcileItems(imported.folders, [], remote.folders),
       notes: reconcileItems(imported.notes, [], remote.notes),
+      ...(imported.reminders?.length && { reminders: reconcileItems(imported.reminders, [], remote.reminders ?? []) }),
       ...(localFinance && { finance: reconcileFinance(localFinance, emptyFinance, remoteFinance) }),
     }
   })
@@ -161,6 +162,9 @@ export function saveAccountWorkspace(uid: string, before: Workspace, after: Work
       ...latest,
       folders,
       notes: reconcileItems(latest.notes, before.notes, after.notes).filter((note) => ids.has(note.folderId)),
+      ...(after.reminders && after.reminders !== before.reminders && {
+        reminders: reconcileItems(latest.reminders ?? [], before.reminders ?? [], after.reminders),
+      }),
       ...(changedFinance && changedFinance !== before.finance && {
         finance: categoryRemoval
           ? removeCategory(currentFinance, categoryRemoval)

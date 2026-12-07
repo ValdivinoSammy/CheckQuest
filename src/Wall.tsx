@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import type { KeyboardEvent, PointerEvent, ReactNode } from 'react'
+import type { FormEvent, KeyboardEvent, PointerEvent, ReactNode } from 'react'
 import { Icon } from './Icon'
-import type { Note, Point } from './workspace'
+import type { Note, Point, Reminder, WallPlacement } from './workspace'
 
 const gap = 18
 const noteHeight = 204
 const minSize = 65
 const maxStoredSize = 500
 const previousSizes = [80, 100, 125, 150]
+const dateFormat = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
 const directions: Record<string, Point> = {
   ArrowLeft: { x: -1, y: 0 },
   ArrowRight: { x: 1, y: 0 },
@@ -28,7 +29,7 @@ function savedPosition(point: Point | undefined) {
     point.x >= 0 && point.y >= 0 && point.x <= 100_000 && point.y <= 100_000 ? point : undefined
 }
 
-function sizePercent(note: Note, maxSize: number) {
+function sizePercent(note: WallPlacement, maxSize: number) {
   if (typeof note.wallScale === 'number' && Number.isFinite(note.wallScale)) {
     return clamp(Math.round(note.wallScale), minSize, maxSize)
   }
@@ -46,7 +47,7 @@ function fitX(x: number, width: number, availableWidth: number) {
   return clamp(x, 0, Math.max(0, Math.floor(availableWidth - width - gap)))
 }
 
-function arrangeNotes(notes: Note[], noteWidth: number, viewportWidth: number, maxSize: number, key: PositionKey) {
+function arrangeNotes(notes: WallPlacement[], noteWidth: number, viewportWidth: number, maxSize: number, key: PositionKey) {
   const compact = key === 'mobilePosition'
   const columns = Math.max(1, Math.floor((viewportWidth - gap) / (noteWidth + gap)))
   const entries = notes.map((note) => {
@@ -91,13 +92,21 @@ function arrangeNotes(notes: Note[], noteWidth: number, viewportWidth: number, m
   })
 }
 
-export function Wall({ notes, renderNote, notebookTitle, onMove, onResize }: {
+type WallItem = Note | Reminder
+
+export function Wall({ notes: pinnedNotes, reminders, now, renderNote, notebookTitle, onMove, onResize,
+  onAddReminder, onRemoveReminder }: {
   notes: Note[]
+  reminders: Reminder[]
+  now: number
   renderNote: (note: Note) => ReactNode
   notebookTitle: (id: string) => string
   onMove: (id: string, point: Point, key: PositionKey) => Promise<boolean>
   onResize: (id: string, size: number, position: Point, key: PositionKey) => Promise<boolean>
+  onAddReminder: (body: string, dueAt?: number) => Promise<boolean>
+  onRemoveReminder: (id: string) => Promise<boolean>
 }) {
+  const notes: WallItem[] = [...pinnedNotes, ...reminders]
   const viewportRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLDivElement>(null)
   const gesture = useRef<AbortController | null>(null)
@@ -107,6 +116,24 @@ export function Wall({ notes, renderNote, notebookTitle, onMove, onResize }: {
   const [sizePreview, setSizePreview] = useState<{ id: string; percent: number } | null>(null)
   const [gesturing, setGesturing] = useState(false)
   const [raised, setRaised] = useState<string | null>(null)
+  const [addingReminder, setAddingReminder] = useState(false)
+  const addReminderButton = useRef<HTMLButtonElement>(null)
+
+  function closeReminderForm() {
+    setAddingReminder(false)
+    addReminderButton.current?.focus()
+  }
+
+  async function saveReminder(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const fields = new FormData(event.currentTarget)
+    const body = String(fields.get('body') ?? '').trim()
+    const delay = fields.get('minutes')
+    const minutes = delay ? Number(delay) : undefined
+    if (!body || (minutes !== undefined && (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440))) return
+    const dueAt = minutes === undefined ? undefined : Date.now() + minutes * 60_000
+    if (await onAddReminder(body, dueAt)) closeReminderForm()
+  }
 
   useEffect(() => {
     const element = viewportRef.current
@@ -248,7 +275,7 @@ export function Wall({ notes, renderNote, notebookTitle, onMove, onResize }: {
     })
   }
 
-  function commitSize(note: Note, frame: NoteBounds, size: number) {
+  function commitSize(note: WallItem, frame: NoteBounds, size: number) {
     const percent = clamp(Math.round(size), minSize, maxSize)
     if (percent === sizePercent(note, maxSize)) {
       setSizePreview(null)
@@ -262,7 +289,7 @@ export function Wall({ notes, renderNote, notebookTitle, onMove, onResize }: {
     })
   }
 
-  function startResize(event: PointerEvent<HTMLButtonElement>, note: Note, frame: NoteBounds) {
+  function startResize(event: PointerEvent<HTMLButtonElement>, note: WallItem, frame: NoteBounds) {
     const canvas = canvasRef.current
     if (!event.isPrimary || event.button !== 0 || !canvas) return
     const origin = { x: event.clientX, y: event.clientY }
@@ -300,28 +327,49 @@ export function Wall({ notes, renderNote, notebookTitle, onMove, onResize }: {
           <h1 id="wall-title">Mural</h1>
           {notes.length > 0 && <p id="wall-instructions">Use o alfinete para mover e o canto para redimensionar.</p>}
         </div>
-        {notes.length > 0 && (
-          <div className="wall-zoom" role="group" aria-label="Zoom do mural">
-            <button type="button" className="icon-button" aria-label="Diminuir zoom" title="Diminuir zoom"
-              disabled={scale <= minZoom + 0.001} onClick={() => adjustZoom(scale - 0.05)}><Icon name="minus" /></button>
-            <input type="range" aria-label="Ajustar zoom do mural" aria-valuetext={`${zoomPercent}%`}
-              min={minZoom} max={maxZoom} step="any" value={scale}
-              onPointerDown={startZoom}
-              onChange={(event) => adjustZoom(event.currentTarget.valueAsNumber)}
-              onKeyDown={(event) => {
-                if (!Object.hasOwn(directions, event.key)) return
-                event.preventDefault()
-                const { x, y } = directions[event.key]
-                adjustZoom(scale + (x - y) * (event.shiftKey ? 0.05 : 0.01))
-              }} />
-            <output aria-label="Zoom atual">{zoomPercent}%</output>
-            <button type="button" className="icon-button" aria-label="Aumentar zoom" title="Aumentar zoom"
-              disabled={scale >= maxZoom - 0.001} onClick={() => adjustZoom(scale + 0.05)}><Icon name="plus" /></button>
-            <button type="button" className="icon-button zoom-fit" aria-label="Ajustar mural à tela" title="Ajustar mural à tela"
-              onClick={fitWall}><Icon name="fit" /></button>
-          </div>
-        )}
+        <div className="wall-controls">
+          <button type="button" ref={addReminderButton} className="button primary wall-add-reminder"
+            aria-expanded={addingReminder} aria-controls={addingReminder ? 'wall-reminder-form' : undefined}
+            onClick={() => setAddingReminder((open) => !open)}><Icon name="plus" />Lembrete</button>
+          {notes.length > 0 && (
+            <div className="wall-zoom" role="group" aria-label="Zoom do mural">
+              <button type="button" className="icon-button" aria-label="Diminuir zoom" title="Diminuir zoom"
+                disabled={scale <= minZoom + 0.001} onClick={() => adjustZoom(scale - 0.05)}><Icon name="minus" /></button>
+              <input type="range" aria-label="Ajustar zoom do mural" aria-valuetext={`${zoomPercent}%`}
+                min={minZoom} max={maxZoom} step="any" value={scale}
+                onPointerDown={startZoom}
+                onChange={(event) => adjustZoom(event.currentTarget.valueAsNumber)}
+                onKeyDown={(event) => {
+                  if (!Object.hasOwn(directions, event.key)) return
+                  event.preventDefault()
+                  const { x, y } = directions[event.key]
+                  adjustZoom(scale + (x - y) * (event.shiftKey ? 0.05 : 0.01))
+                }} />
+              <output aria-label="Zoom atual">{zoomPercent}%</output>
+              <button type="button" className="icon-button" aria-label="Aumentar zoom" title="Aumentar zoom"
+                disabled={scale >= maxZoom - 0.001} onClick={() => adjustZoom(scale + 0.05)}><Icon name="plus" /></button>
+              <button type="button" className="icon-button zoom-fit" aria-label="Ajustar mural à tela" title="Ajustar mural à tela"
+                onClick={fitWall}><Icon name="fit" /></button>
+            </div>
+          )}
+        </div>
       </header>
+      {addingReminder && (
+        <form id="wall-reminder-form" className="wall-reminder-form" onSubmit={saveReminder}>
+          <label>O que você quer lembrar?
+            <textarea name="body" rows={2} maxLength={280} required autoFocus
+              onInput={(event) => event.currentTarget.setCustomValidity(event.currentTarget.value.trim() ? '' : 'Escreva o lembrete.')} />
+          </label>
+          <label>Avisar em (minutos)
+            <input name="minutes" type="number" min={1} max={1440} step={1} placeholder="Opcional" />
+            <small>O aviso aparece com o CheckQuest aberto.</small>
+          </label>
+          <div className="wall-reminder-actions">
+            <button type="button" className="button secondary" onClick={closeReminderForm}>Cancelar</button>
+            <button type="submit" className="button primary">Adicionar</button>
+          </div>
+        </form>
+      )}
       <div className="wall-viewport" data-fit-width={keepInWidth} ref={viewportRef}>
         {notes.length ? (
           <div className="wall-stage" style={{ width: stageWidth, height: stageHeight }}>
@@ -332,31 +380,49 @@ export function Wall({ notes, renderNote, notebookTitle, onMove, onResize }: {
                 const moving = preview?.id === note.id
                 const point = moving ? preview.point : frame
                 const size = sizePreview?.id === note.id ? Math.min(sizePreview.percent, maxSize) : sizePercent(note, maxSize)
-                const title = notebookTitle(note.folderId)
+                const task = 'folderId' in note
+                const title = task ? notebookTitle(note.folderId) : 'Lembrete'
+                const itemName = task ? `nota ${note.title}` : `lembrete: ${note.body}`
                 return (
                   <div key={note.id} className={`wall-note${moving ? ' is-moving' : ''}`}
                     data-raised={raised === note.id}
+                    data-reminder={!task}
                     style={{ width: frame.width, height: frame.height, left: point.x, top: point.y }}>
                     <div className="wall-note-bar">
-                      <button type="button" className="wall-handle" aria-label={`Mover nota ${note.title}`}
+                      <button type="button" className="wall-handle" aria-label={`Mover ${itemName}`}
                         aria-describedby={`wall-notebook-${note.id} wall-instructions`} title={title}
                         onPointerDown={(event) => startMove(event, note.id, frame)}
                         onKeyDown={(event) => moveWithKeys(event, note.id, frame)}>
                         <span id={`wall-notebook-${note.id}`} className="wall-notebook-title">{title}</span>
                         <Icon name="pin" />
                       </button>
-                      <button type="button" className="icon-button note-size" aria-label={`Diminuir tamanho da nota ${note.title}`}
+                      <button type="button" className="icon-button note-size" aria-label={`Diminuir tamanho de ${itemName}`}
                         title="Diminuir 5%" disabled={size <= minSize} onClick={() => commitSize(note, frame, size - 5)}>
                         <Icon name="minus" />
                       </button>
                       <span className="note-size-value" aria-hidden="true">{size}%</span>
-                      <button type="button" className="icon-button note-size" aria-label={`Aumentar tamanho da nota ${note.title}`}
+                      <button type="button" className="icon-button note-size" aria-label={`Aumentar tamanho de ${itemName}`}
                         title="Aumentar 5%" disabled={size >= maxSize} onClick={() => commitSize(note, frame, size + 5)}>
                         <Icon name="plus" />
                       </button>
                     </div>
-                    {renderNote(note)}
-                    <button type="button" className="icon-button note-resize" aria-label={`Redimensionar nota ${note.title}`}
+                    {task ? renderNote(note) : (
+                      <div className="wall-reminder-card">
+                        <p>{note.body}</p>
+                        <div className="wall-reminder-footer">
+                          {note.dueAt !== undefined && (
+                            <time dateTime={new Date(note.dueAt).toISOString()} data-due={note.dueAt <= now}>
+                              {note.dueAt <= now ? 'Hora do lembrete' : dateFormat.format(note.dueAt)}
+                            </time>
+                          )}
+                          <button type="button" className="icon-button trash-button" title="Remover lembrete"
+                            aria-label={`Remover lembrete: ${note.body}`} onClick={() => void onRemoveReminder(note.id)}>
+                            <Icon name="trash" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    <button type="button" className="icon-button note-resize" aria-label={`Redimensionar ${itemName}`}
                       aria-describedby="wall-resize-instructions" title="Arraste para redimensionar"
                       onPointerDown={(event) => startResize(event, note, frame)}
                       onKeyDown={(event) => {
@@ -376,7 +442,7 @@ export function Wall({ notes, renderNote, notebookTitle, onMove, onResize }: {
           <div className="wall-empty">
             <Icon name="pin" />
             <h2>O mural está vazio</h2>
-            <p>Fixe uma tarefa para colocá-la aqui.</p>
+            <p>Adicione um lembrete ou fixe uma tarefa.</p>
           </div>
         )}
       </div>

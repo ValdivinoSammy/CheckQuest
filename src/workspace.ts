@@ -10,7 +10,20 @@ export interface Folder {
   createdAt?: string
 }
 
-export interface Note {
+export interface WallPlacement {
+  position?: Point
+  mobilePosition?: Point
+  wallSize?: number
+  wallScale?: number
+}
+
+export interface Reminder extends WallPlacement {
+  id: string
+  body: string
+  dueAt?: number
+}
+
+export interface Note extends WallPlacement {
   id: string
   folderId: string
   title: string
@@ -19,10 +32,6 @@ export interface Note {
   pinned: boolean
   createdAt?: string
   completedAt?: string | null
-  position?: Point
-  mobilePosition?: Point
-  wallSize?: number
-  wallScale?: number
 }
 
 export interface Point {
@@ -33,6 +42,7 @@ export interface Point {
 export interface Workspace {
   folders: Folder[]
   notes: Note[]
+  reminders?: Reminder[]
   finance?: FinanceData
 }
 
@@ -69,7 +79,12 @@ export function parseWorkspace(value: unknown): Workspace {
       (folder.parentId === undefined || typeof folder.parentId === 'string')) ||
     !data.notes.every((note) => typeof note?.id === 'string' && typeof note.title === 'string' &&
       typeof note.body === 'string' && typeof note.pinned === 'boolean' && typeof note.done === 'boolean' &&
-      data.folders.some((folder) => folder.id === note.folderId))
+      data.folders.some((folder) => folder.id === note.folderId)) ||
+    (data.reminders !== undefined && (!Array.isArray(data.reminders) || !data.reminders.every((reminder) =>
+      typeof reminder?.id === 'string' && typeof reminder.body === 'string' &&
+      (reminder.dueAt === undefined ||
+        (typeof reminder.dueAt === 'number' && Number.isSafeInteger(reminder.dueAt) &&
+          reminder.dueAt > 0 && reminder.dueAt <= 8.64e15)))))
   ) throw new Error('Dados inválidos')
   const ids = new Set(data.folders.map((folder) => folder.id))
   if (ids.size !== data.folders.length || folderBranch(indexFolders(data.folders)).length !== ids.size) {

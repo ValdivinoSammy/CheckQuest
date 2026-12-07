@@ -265,6 +265,30 @@
 .wall-heading-copy { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 12px; }
 .wall-heading h1 { font: 600 1.45rem/1.2 Georgia, serif; }
 .wall-heading p { font-size: .78rem; color: #58493e; }
+.wall-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.wall-add-reminder { min-height: 38px; }
+.wall-reminder-form {
+  display: flex; align-items: flex-start; flex-wrap: wrap; gap: 10px;
+  padding: 10px; margin-bottom: 8px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--page-bg);
+}
+.wall-reminder-form label { display: grid; gap: 4px; min-width: 0; font-size: .84rem; font-weight: 650; }
+.wall-reminder-form label:first-child { flex: 1 1 220px; }
+.wall-reminder-form label:nth-child(2) { flex: 0 1 190px; }
+.wall-reminder-form :is(textarea, input) {
+  width: 100%; min-width: 0; padding: 6px 8px; border: 1px solid var(--line);
+  border-radius: 6px; background: var(--page-bg); font-weight: 400;
+}
+.wall-reminder-form textarea { resize: vertical; }
+.wall-reminder-form small { color: var(--muted); font-weight: 400; }
+.wall-reminder-actions { display: flex; flex-wrap: wrap; gap: 5px; align-self: end; }
+.reminder-due-banner {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px;
+  margin-bottom: 10px; padding: 8px 10px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--page-bg); color: var(--page-text);
+}
+.reminder-due-banner p { overflow-wrap: anywhere; min-width: 0; flex: 1 1 160px; }
+.reminder-due-banner strong { display: block; }
 .wall-zoom { display: flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid #cfb9a8; border-radius: 8px; background: #f5e9df; }
 .wall-zoom input[type="range"] { width: clamp(76px, 12vw, 166px); min-width: 0; margin: 0; accent-color: var(--accent); cursor: pointer; touch-action: none; }
 .wall-zoom output { min-width: 42px; text-align: center; font-size: .8rem; font-variant-numeric: tabular-nums; }
@@ -321,6 +345,16 @@
   background: hsl(var(--hue) 56% 84%); min-height: 0;
 }
 .wall-note .note-copy { align-self: stretch; min-height: 0; overflow: auto; padding-right: 3px; }
+.wall-note[data-reminder="true"] .wall-note-bar { background: #f7e2a8; }
+.wall-note[data-reminder="true"] .wall-handle:hover { background: #f1d68e; }
+.wall-reminder-card {
+  display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0;
+  padding: 10px 25px 4px 10px; border-radius: 0 0 9px 9px; background: #fff0bc; color: #4a3526;
+}
+.wall-reminder-card p { overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.wall-reminder-footer { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.wall-reminder-footer time { margin-right: auto; font-size: .73rem; }
+.wall-reminder-footer time[data-due="true"] { color: #863320; font-weight: 700; }
 
 @media (prefers-reduced-motion: no-preference) {
   .wall-section[data-gesturing="false"]:not(:has(.wall-zoom input:active)) .wall-stage {
